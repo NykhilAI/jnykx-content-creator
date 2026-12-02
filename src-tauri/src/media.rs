@@ -162,7 +162,7 @@ pub fn list_assets(project_id: String) -> Result<Vec<MediaAsset>, String> {
     let project = project_path(&project_id)?;
     let mut registry = read_registry(&project)?;
     for asset in &mut registry.assets {
-        let exists = match asset.storage_mode {
+        let exists = match &asset.storage_mode {
             StorageMode::ReferenceOriginal => asset.source_path.as_ref().is_some_and(|p| Path::new(p).is_file()),
             StorageMode::CopyIntoProject => asset.project_relative_path.as_ref().is_some_and(|p| project.join(p).is_file()),
         };
