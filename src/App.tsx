@@ -80,7 +80,7 @@ export default function App() {
         <nav aria-label="Main navigation">
           {tabs.map((item) => (
             <button key={item} className={tab === item ? "active" : ""} onClick={() => setTab(item)}>
-              {item}{item === "Hook Studio" && <i>55</i>}
+              {item}{item === "Hook Studio" && <i>{looks.length}</i>}
             </button>
           ))}
         </nav>
@@ -98,7 +98,7 @@ export default function App() {
             <p>One focused studio for hooks, storyboards, sound, motion and publishing. Your media stays on your Mac unless you explicitly choose a cloud AI workflow.</p>
             <div className="actions">
               <button onClick={() => setTab("Projects")}>Open projects ↗</button>
-              <button className="ghost" onClick={() => setTab("Hook Studio")}>Explore 55 looks</button>
+              <button className="ghost" onClick={() => setTab("Hook Studio")}>Explore {looks.length} looks</button>
             </div>
             <div className="cards">
               <article><small>LOCAL PROJECTS</small><strong>{projects.length}</strong></article>
@@ -143,9 +143,9 @@ export default function App() {
 
         {tab === "Hook Studio" && (
           <section>
-            <label>VISUAL RECIPE LIBRARY / 001—055</label>
+            <label>VISUAL RECIPE LIBRARY / 001—{String(looks.length).padStart(3, "0")}</label>
             <h1>Hook <em>Studio.</em></h1>
-            <p>55 original visual directions. Recipe application will be connected to the motion engine milestone.</p>
+            <p>{looks.length} starter visual recipes. Applying recipes will be connected to the motion engine milestone.</p>
             <div className="tools">
               <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search looks..." aria-label="Search looks"/>
               <select value={category} onChange={(event) => setCategory(event.target.value)} aria-label="Filter look category">{categories.map((item) => <option key={item}>{item}</option>)}</select>
