@@ -4,6 +4,10 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -75,6 +79,7 @@ pub struct ImportBatchResult {
     pub imported: Vec<MediaAsset>,
     pub duplicates: Vec<String>,
     pub failures: Vec<ImportFailure>,
+    pub cancelled: bool,
 }
 
 #[derive(Deserialize)]
@@ -420,8 +425,23 @@ pub fn import_files(
     paths: Vec<String>,
     mode: StorageMode,
 ) -> Result<ImportBatchResult, String> {
+    import_files_with_control(project_id, paths, mode, Arc::new(AtomicBool::new(false)), |_, _, _, _| {})
+}
+
+pub fn import_files_with_control<F>(
+    project_id: String,
+    paths: Vec<String>,
+    mode: StorageMode,
+    cancel: Arc<AtomicBool>,
+    on_progress: F,
+) -> Result<ImportBatchResult, String>
+where
+    F: FnMut(usize, usize, &str, &str),
+{
     let project = project_path(&project_id)?;
-    import_files_into(&project, paths, mode, probe)
+    import_files_into_controlled(&project, paths, mode, probe, write_registry, || {
+        cancel.load(Ordering::Relaxed)
+    }, on_progress)
 }
 
 fn import_files_into<F>(
@@ -433,7 +453,7 @@ fn import_files_into<F>(
 where
     F: Fn(&Path) -> Result<ProbeMetadata, String>,
 {
-    import_files_into_with_writer(project, paths, mode, probe_media, write_registry)
+    import_files_into_controlled(project, paths, mode, probe_media, write_registry, || false, |_, _, _, _| {})
 }
 
 fn import_files_into_with_writer<F, W>(
@@ -447,6 +467,24 @@ where
     F: Fn(&Path) -> Result<ProbeMetadata, String>,
     W: Fn(&Path, &AssetRegistry) -> Result<(), String>,
 {
+    import_files_into_controlled(project, paths, mode, probe_media, persist_registry, || false, |_, _, _, _| {})
+}
+
+fn import_files_into_controlled<F, W, C, P>(
+    project: &Path,
+    paths: Vec<String>,
+    mode: StorageMode,
+    probe_media: F,
+    persist_registry: W,
+    should_cancel: C,
+    mut on_progress: P,
+) -> Result<ImportBatchResult, String>
+where
+    F: Fn(&Path) -> Result<ProbeMetadata, String>,
+    W: Fn(&Path, &AssetRegistry) -> Result<(), String>,
+    C: Fn() -> bool,
+    P: FnMut(usize, usize, &str, &str),
+{
     if paths.len() > 200 {
         return Err("A single import batch is limited to 200 files.".into());
     }
@@ -455,9 +493,16 @@ where
         imported: Vec::new(),
         duplicates: Vec::new(),
         failures: Vec::new(),
+        cancelled: false,
     };
+    let total = paths.len();
 
-    for raw in paths {
+    for (index, raw) in paths.into_iter().enumerate() {
+        if should_cancel() {
+            result.cancelled = true;
+            break;
+        }
+        on_progress(index + 1, total, &raw, "processing");
         let attempt = (|| -> Result<Option<MediaAsset>, String> {
             let source = PathBuf::from(&raw);
             let meta =
@@ -510,8 +555,10 @@ where
                         .collect();
                     let stored = format!("{id}-{safe_name}");
                     let destination = project.join("01-Source").join(&stored);
-                    fs::copy(&source, &destination)
-                        .map_err(|e| format!("Could not copy media into project: {e}"))?;
+                    if let Err(error) = fs::copy(&source, &destination) {
+                        let _ = fs::remove_file(&destination);
+                        return Err(format!("Could not copy media into project: {error}"));
+                    }
                     let copied_hash = match sha256(&destination) {
                         Ok(value) => value,
                         Err(error) => {
@@ -559,8 +606,9 @@ where
                 result.imported.push(asset);
             }
             Ok(None) => result.duplicates.push(raw),
-            Err(error) => result.failures.push(ImportFailure { path: raw, error }),
+            Err(error) => result.failures.push(ImportFailure { path: raw.clone(), error }),
         }
+        on_progress(index + 1, total, &raw, "completed");
     }
     if let Err(error) = persist_registry(project, &registry) {
         for asset in &result.imported {
