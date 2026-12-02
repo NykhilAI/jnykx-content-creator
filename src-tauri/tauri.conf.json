@@ -31,6 +31,8 @@
     ],
     "category": "Video",
     "shortDescription": "Local-first AI creator studio",
-    "icon": []
+    "icon": [
+      "icons/icon.png"
+    ]
   }
 }
