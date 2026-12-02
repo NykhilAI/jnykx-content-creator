@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { looks } from "./data/looks";
 
@@ -52,7 +52,7 @@ export default function App() {
     void refreshProjects();
   }, [refreshProjects]);
 
-  async function handleCreateProject(event: React.FormEvent<HTMLFormElement>) {
+  async function handleCreateProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!desktop) {
       setError("Project creation requires the installed JNYKX desktop app. The browser preview cannot write to your Mac workspace.");
