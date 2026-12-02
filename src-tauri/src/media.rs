@@ -229,6 +229,13 @@ pub fn import_files(project_id: String, paths: Vec<String>, mode: StorageMode) -
             Err(error) => result.failures.push(ImportFailure { path: raw, error }),
         }
     }
-    write_registry(&project, &registry)?;
+    if let Err(error) = write_registry(&project, &registry) {
+        for asset in &result.imported {
+            if let Some(relative_path) = &asset.project_relative_path {
+                let _ = fs::remove_file(project.join(relative_path));
+            }
+        }
+        return Err(error);
+    }
     Ok(result)
 }
