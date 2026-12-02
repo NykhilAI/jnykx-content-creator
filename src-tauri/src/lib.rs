@@ -56,6 +56,23 @@ fn list_media_assets(project_id: String) -> Result<Vec<media::MediaAsset>, Strin
 }
 
 #[tauri::command]
+fn pick_media_file() -> Option<String> {
+    rfd::FileDialog::new()
+        .add_filter("Media files", &[
+            "mp4", "mov", "m4v", "mkv", "webm", "avi",
+            "mp3", "wav", "m4a", "aac", "flac", "ogg",
+            "jpg", "jpeg", "png", "webp", "tif", "tiff", "bmp"
+        ])
+        .pick_file()
+        .map(|file| file.display().to_string())
+}
+
+#[tauri::command]
+fn relink_media_asset(project_id: String, asset_id: String, path: String) -> Result<media::MediaAsset, String> {
+    media::relink_asset(project_id, asset_id, path)
+}
+
+#[tauri::command]
 fn import_media_files(
     project_id: String,
     paths: Vec<String>,
@@ -72,7 +89,9 @@ pub fn run() {
             list_projects,
             pick_media_files,
             list_media_assets,
-            import_media_files
+            import_media_files,
+            pick_media_file,
+            relink_media_asset
         ])
         .setup(|_| {
             std::fs::create_dir_all(project::workspace_dir())?;
