@@ -411,7 +411,7 @@ pub fn relink_asset(
     asset.source_path = Some(canonical.display().to_string());
     asset.availability = AssetAvailability::Online;
     let updated = asset.clone();
-    write_registry(&project, &registry)?;
+    write_registry(project, &registry)?;
     Ok(updated)
 }
 
@@ -420,11 +420,23 @@ pub fn import_files(
     paths: Vec<String>,
     mode: StorageMode,
 ) -> Result<ImportBatchResult, String> {
+    let project = project_path(&project_id)?;
+    import_files_into(&project, paths, mode, probe)
+}
+
+fn import_files_into<F>(
+    project: &Path,
+    paths: Vec<String>,
+    mode: StorageMode,
+    probe_media: F,
+) -> Result<ImportBatchResult, String>
+where
+    F: Fn(&Path) -> Result<ProbeMetadata, String>,
+{
     if paths.len() > 200 {
         return Err("A single import batch is limited to 200 files.".into());
     }
-    let project = project_path(&project_id)?;
-    let mut registry = read_registry(&project)?;
+    let mut registry = read_registry(project)?;
     let mut result = ImportBatchResult {
         imported: Vec::new(),
         duplicates: Vec::new(),
@@ -460,7 +472,7 @@ pub fn import_files(
                 frame_rate,
                 sample_rate,
                 channels,
-            ) = probe(&source)?;
+            ) = probe_media(&source)?;
             let id = format!(
                 "{}-{}",
                 now_unix()?,
