@@ -421,14 +421,18 @@ pub fn relink_asset(
 }
 
 pub fn remove_assets(project_id: String, asset_ids: Vec<String>) -> Result<usize, String> {
+    let project = project_path(&project_id)?;
+    remove_assets_from_project(&project, asset_ids)
+}
+
+fn remove_assets_from_project(project: &Path, asset_ids: Vec<String>) -> Result<usize, String> {
     if asset_ids.is_empty() {
         return Ok(0);
     }
     if asset_ids.len() > 200 {
         return Err("Remove at most 200 assets at a time.".into());
     }
-    let project = project_path(&project_id)?;
-    let mut registry = read_registry(&project)?;
+    let mut registry = read_registry(project)?;
     let requested: std::collections::HashSet<&str> = asset_ids.iter().map(String::as_str).collect();
     let mut retained = Vec::with_capacity(registry.assets.len());
     let mut removed = Vec::new();
@@ -445,7 +449,7 @@ pub fn remove_assets(project_id: String, asset_ids: Vec<String>) -> Result<usize
     }
 
     registry.assets = retained;
-    write_registry(&project, &registry)?;
+    write_registry(project, &registry)?;
 
     let mut cleanup_errors = Vec::new();
     for asset in &removed {
@@ -1096,20 +1100,17 @@ mod tests {
         .remove(0);
         let copied_path = project.join(copied.project_relative_path.as_ref().unwrap());
 
-        let removed = remove_assets(
-            project
-                .file_name()
-                .unwrap()
-                .to_string_lossy()
-                .to_string(),
+        let removed = remove_assets_from_project(
+            &project,
             vec![copied.id.clone(), referenced.id.clone()],
-        );
+        )
+        .unwrap();
 
-        // The public service resolves projects from the user's workspace; use the
-        // lower-level project fixture helper below for filesystem-safety assertions.
-        assert!(removed.is_err());
-        assert!(copied_path.is_file());
+        assert_eq!(removed, 2);
+        assert!(!copied_path.exists());
+        assert!(copied_source.is_file());
         assert!(referenced_source.is_file());
+        assert!(read_registry(&project).unwrap().assets.is_empty());
         fs::remove_dir_all(project).unwrap();
     }
 
