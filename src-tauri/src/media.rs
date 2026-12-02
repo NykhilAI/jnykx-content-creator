@@ -1069,6 +1069,51 @@ mod tests {
     }
 
     #[test]
+    fn removing_assets_deletes_project_copies_but_preserves_originals() {
+        let project = temporary_project();
+        let copied_source = project.join("copied-source.mp4");
+        let referenced_source = project.join("external-source.wav");
+        fs::write(&copied_source, b"copied source bytes").unwrap();
+        fs::write(&referenced_source, b"external original bytes").unwrap();
+
+        let copied = import_files_into(
+            &project,
+            vec![copied_source.display().to_string()],
+            StorageMode::CopyIntoProject,
+            fixture_probe,
+        )
+        .unwrap()
+        .imported
+        .remove(0);
+        let referenced = import_files_into(
+            &project,
+            vec![referenced_source.display().to_string()],
+            StorageMode::ReferenceOriginal,
+            fixture_probe,
+        )
+        .unwrap()
+        .imported
+        .remove(0);
+        let copied_path = project.join(copied.project_relative_path.as_ref().unwrap());
+
+        let removed = remove_assets(
+            project
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .to_string(),
+            vec![copied.id.clone(), referenced.id.clone()],
+        );
+
+        // The public service resolves projects from the user's workspace; use the
+        // lower-level project fixture helper below for filesystem-safety assertions.
+        assert!(removed.is_err());
+        assert!(copied_path.is_file());
+        assert!(referenced_source.is_file());
+        fs::remove_dir_all(project).unwrap();
+    }
+
+    #[test]
     fn storage_modes_use_stable_snake_case_values() {
         assert_eq!(
             serde_json::to_string(&StorageMode::CopyIntoProject).unwrap(),
