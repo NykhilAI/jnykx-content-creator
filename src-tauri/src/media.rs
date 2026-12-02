@@ -187,7 +187,7 @@ pub fn import_files(project_id: String, paths: Vec<String>, mode: StorageMode) -
             if registry.assets.iter().any(|a| a.sha256 == hash) { return Ok(None); }
             let (kind, format, duration, vcodec, acodec, width, height, frame_rate, sample_rate, channels) = probe(&source)?;
             let id = format!("{}-{}", now_unix()?, registry.assets.len() + result.imported.len() + 1);
-            let (relative, source_ref) = match mode {
+            let (relative, source_ref) = match &mode {
                 StorageMode::CopyIntoProject => {
                     let filename = source.file_name().ok_or("Source filename is invalid.")?.to_string_lossy();
                     let safe_name: String = filename.chars().map(|c| if c.is_control() || c == '/' || c == ':' { '_' } else { c }).collect();
