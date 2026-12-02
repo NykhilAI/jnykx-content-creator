@@ -21,6 +21,8 @@ export default function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [assets, setAssets] = useState<MediaAsset[]>([]);
+  const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
+  const [removingAssets, setRemovingAssets] = useState(false);
   const [assetQuery, setAssetQuery] = useState("");
   const [mediaKindFilter, setMediaKindFilter] = useState<"all" | MediaAsset["media_kind"]>("all");
   const [storageMode, setStorageMode] = useState<"copy_into_project" | "reference_original">("copy_into_project");
@@ -78,6 +80,7 @@ export default function App() {
     try {
       const rows = await invoke<MediaAsset[]>("list_media_assets", { projectId });
       setAssets(rows);
+      setSelectedAssetIds((current) => current.filter((id) => rows.some((asset) => asset.id === id)));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load project media.");
     }
@@ -163,6 +166,32 @@ export default function App() {
       else setError("The import has already finished.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not cancel this import.");
+    }
+  }
+
+  async function handleRemoveSelectedAssets() {
+    if (!desktop || !selectedProjectId || selectedAssetIds.length === 0 || removingAssets) return;
+    const count = selectedAssetIds.length;
+    const confirmed = window.confirm(
+      `Remove ${count} selected asset(s) from this project? Project copies will be deleted from 01-Source. External original files will never be deleted.`,
+    );
+    if (!confirmed) return;
+    setRemovingAssets(true);
+    setError("");
+    setNotice("");
+    try {
+      const removed = await invoke<number>("remove_media_assets", {
+        projectId: selectedProjectId,
+        assetIds: selectedAssetIds,
+      });
+      setSelectedAssetIds([]);
+      await refreshAssets(selectedProjectId);
+      setNotice(`Removed ${removed} asset record(s). Project copies were deleted; external originals were left untouched.`);
+    } catch (cause) {
+      await refreshAssets(selectedProjectId);
+      setError(cause instanceof Error ? cause.message : "Could not remove the selected media assets.");
+    } finally {
+      setRemovingAssets(false);
     }
   }
 
@@ -288,6 +317,7 @@ export default function App() {
               </select>
               <button onClick={() => void handleImportMedia()} disabled={!desktop || !selectedProjectId || importing}>{importing ? "Importing…" : "＋ Import media"}</button>
               <button className="text-button" onClick={() => void refreshAssets(selectedProjectId)} disabled={!selectedProjectId || importing}>Refresh</button>
+              <button className="text-button" onClick={() => void handleRemoveSelectedAssets()} disabled={!selectedAssetIds.length || importing || removingAssets}>{removingAssets ? "Removing…" : `Remove selected (${selectedAssetIds.length})`}</button>
             </div>
             {importing && importProgress && (
               <div className="import-progress" role="status">
@@ -322,6 +352,14 @@ export default function App() {
                 <div className="empty-state">{assets.length === 0 ? "No media imported yet. Select Import media to add files to this project." : "No assets match these search and filter settings."}</div> :
                 <div className="asset-list">{filteredAssets.map((asset) => (
                   <article className="asset-row" key={asset.id}>
+                    <label className="asset-select" aria-label={`Select ${asset.display_name} for removal`}>
+                      <input
+                        type="checkbox"
+                        checked={selectedAssetIds.includes(asset.id)}
+                        onChange={(event) => setSelectedAssetIds((current) => event.target.checked ? [...current, asset.id] : current.filter((id) => id !== asset.id))}
+                        disabled={importing || removingAssets}
+                      />
+                    </label>
                     <div className="asset-kind">{asset.media_kind === "video" ? "VID" : asset.media_kind === "audio" ? "AUD" : asset.media_kind === "image" ? "IMG" : "FILE"}</div>
                     <div className="asset-info"><strong>{asset.display_name}</strong><small>{asset.format_name ?? asset.media_kind} · {(asset.file_size_bytes / (1024 * 1024)).toFixed(1)} MB · {asset.storage_mode === "copy_into_project" ? "Project copy" : "External reference"}</small><small>{asset.width && asset.height ? `${asset.width} × ${asset.height}` : ""}{asset.duration_seconds != null ? ` · ${Math.round(asset.duration_seconds)} sec` : ""}{asset.video_codec ? ` · ${asset.video_codec}` : ""}{asset.audio_codec ? ` · ${asset.audio_codec}` : ""}</small></div>
                     <div className="asset-actions">
