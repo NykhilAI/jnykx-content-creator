@@ -109,7 +109,7 @@ pub fn create_project(name: String, aspect_ratio: String) -> Result<ProjectSumma
         }
 
         let timestamp = now_unix()?;
-        let id = format!("{timestamp}-{}", std::process::id());
+        let unique_stamp = SystemTime::now()\n            .duration_since(UNIX_EPOCH)\n            .map_err(|error| format!("System clock is before the Unix epoch: {error}"))?\n            .as_nanos();\n        let id = format!("{unique_stamp}-{}", std::process::id());
         let manifest = ProjectManifest {
             id: id.clone(),
             name: name.clone(),
