@@ -1,9 +1,11 @@
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
+    io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    time::{SystemTime, UNIX_EPOCH},
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 const REGISTRY_VERSION: u32 = 1;
@@ -137,13 +139,65 @@ fn sha256(path: &Path) -> Result<String, String> {
     Err("SHA-256 utility unavailable (expected shasum or sha256sum).".into())
 }
 
-fn probe(path: &Path) -> Result<(MediaKind, Option<String>, Option<f64>, Option<String>, Option<String>, Option<u32>, Option<u32>, Option<String>, Option<String>, Option<u32>), String> {
-    let output = Command::new("ffprobe")
+const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
+
+fn run_ffprobe(path: &Path) -> Result<Vec<u8>, String> {
+    let mut child = Command::new("ffprobe")
         .args(["-v", "error", "-show_format", "-show_streams", "-of", "json"])
-        .arg(path).output().map_err(|e| format!("Could not start ffprobe: {e}"))?;
-    if !output.status.success() { return Err("ffprobe could not read this media file.".into()); }
-    if output.stdout.len() > MAX_PROBE_OUTPUT { return Err("Media probe output exceeded the safety limit.".into()); }
-    let parsed: ProbeOutput = serde_json::from_slice(&output.stdout).map_err(|e| format!("Invalid ffprobe response: {e}"))?;
+        .arg(path)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Could not start ffprobe: {e}"))?;
+
+    let stdout = child.stdout.take().ok_or("Could not capture ffprobe output.")?;
+    let reader = thread::spawn(move || -> std::io::Result<(Vec<u8>, bool)> {
+        let mut output = Vec::with_capacity(MAX_PROBE_OUTPUT.min(64 * 1024));
+        let mut overflow = false;
+        let mut buffer = [0_u8; 8192];
+        let mut stream = stdout;
+        loop {
+            let count = stream.read(&mut buffer)?;
+            if count == 0 { break; }
+            let remaining = MAX_PROBE_OUTPUT.saturating_sub(output.len());
+            let keep = remaining.min(count);
+            output.extend_from_slice(&buffer[..keep]);
+            if keep < count { overflow = true; }
+        }
+        Ok((output, overflow))
+    });
+
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if started.elapsed() < PROBE_TIMEOUT => thread::sleep(Duration::from_millis(25)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+                return Err("ffprobe timed out while reading this media file.".into());
+            }
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+                return Err(format!("Could not monitor ffprobe: {error}"));
+            }
+        }
+    };
+
+    let (output, overflow) = reader.join()
+        .map_err(|_| "Could not collect ffprobe output.".to_string())?
+        .map_err(|e| format!("Could not read ffprobe output: {e}"))?;
+    if overflow { return Err("Media probe output exceeded the 2 MiB safety limit.".into()); }
+    if !status.success() { return Err("ffprobe could not read this media file.".into()); }
+    Ok(output)
+}
+
+fn probe(path: &Path) -> Result<(MediaKind, Option<String>, Option<f64>, Option<String>, Option<String>, Option<u32>, Option<u32>, Option<String>, Option<String>, Option<u32>), String> {
+    let output = run_ffprobe(path)?;
+    let parsed: ProbeOutput = serde_json::from_slice(&output).map_err(|e| format!("Invalid ffprobe response: {e}"))?;
     let streams = parsed.streams.unwrap_or_default();
     let video = streams.iter().find(|s| s.codec_type.as_deref() == Some("video"));
     let audio = streams.iter().find(|s| s.codec_type.as_deref() == Some("audio"));
