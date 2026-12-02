@@ -39,6 +39,19 @@ fn list_projects() -> Result<Vec<project::ProjectSummary>, String> {
 }
 
 #[tauri::command]
+#[tauri::command]
+fn pick_media_files() -> Option<Vec<String>> {
+    rfd::FileDialog::new()
+        .add_filter("Media files", &[
+            "mp4", "mov", "m4v", "mkv", "webm", "avi",
+            "mp3", "wav", "m4a", "aac", "flac", "ogg",
+            "jpg", "jpeg", "png", "webp", "tif", "tiff", "bmp"
+        ])
+        .pick_files()
+        .map(|files| files.into_iter().map(|file| file.display().to_string()).collect())
+}
+
+#[tauri::command]
 fn list_media_assets(project_id: String) -> Result<Vec<media::MediaAsset>, String> {
     media::list_assets(project_id)
 }
@@ -58,7 +71,7 @@ pub fn run() {
             get_system_status,
             create_project,
             list_projects,
-            list_media_assets,
+            pick_media_files,\n            list_media_assets,
             import_media_files
         ])
         .setup(|_| {
