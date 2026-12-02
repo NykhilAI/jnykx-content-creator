@@ -190,7 +190,21 @@ fn sha256(path: &Path) -> Result<String, String> {
 const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
 
 fn run_ffprobe(path: &Path) -> Result<Vec<u8>, String> {
-    let mut child = Command::new("ffprobe")
+    run_ffprobe_with(
+        path,
+        std::ffi::OsStr::new("ffprobe"),
+        PROBE_TIMEOUT,
+        MAX_PROBE_OUTPUT,
+    )
+}
+
+fn run_ffprobe_with(
+    path: &Path,
+    program: &std::ffi::OsStr,
+    timeout: Duration,
+    max_output: usize,
+) -> Result<Vec<u8>, String> {
+    let mut child = Command::new(program)
         .args([
             "-v",
             "error",
@@ -205,12 +219,16 @@ fn run_ffprobe(path: &Path) -> Result<Vec<u8>, String> {
         .spawn()
         .map_err(|e| format!("Could not start ffprobe: {e}"))?;
 
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or("Could not capture ffprobe output.")?;
+    let stdout = match child.stdout.take() {
+        Some(stdout) => stdout,
+        None => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Could not capture ffprobe output.".into());
+        }
+    };
     let reader = thread::spawn(move || -> std::io::Result<(Vec<u8>, bool)> {
-        let mut output = Vec::with_capacity(MAX_PROBE_OUTPUT.min(64 * 1024));
+        let mut output = Vec::with_capacity(max_output.min(64 * 1024));
         let mut overflow = false;
         let mut buffer = [0_u8; 8192];
         let mut stream = stdout;
@@ -219,7 +237,7 @@ fn run_ffprobe(path: &Path) -> Result<Vec<u8>, String> {
             if count == 0 {
                 break;
             }
-            let remaining = MAX_PROBE_OUTPUT.saturating_sub(output.len());
+            let remaining = max_output.saturating_sub(output.len());
             let keep = remaining.min(count);
             output.extend_from_slice(&buffer[..keep]);
             if keep < count {
@@ -233,8 +251,8 @@ fn run_ffprobe(path: &Path) -> Result<Vec<u8>, String> {
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) if started.elapsed() < PROBE_TIMEOUT => {
-                thread::sleep(Duration::from_millis(25))
+            Ok(None) if started.elapsed() < timeout => {
+                thread::sleep(Duration::from_millis(10).min(timeout))
             }
             Ok(None) => {
                 let _ = child.kill();
@@ -256,7 +274,9 @@ fn run_ffprobe(path: &Path) -> Result<Vec<u8>, String> {
         .map_err(|_| "Could not collect ffprobe output.".to_string())?
         .map_err(|e| format!("Could not read ffprobe output: {e}"))?;
     if overflow {
-        return Err("Media probe output exceeded the 2 MiB safety limit.".into());
+        return Err(format!(
+            "Media probe output exceeded the {max_output} byte safety limit."
+        ));
     }
     if !status.success() {
         return Err("ffprobe could not read this media file.".into());
@@ -264,24 +284,25 @@ fn run_ffprobe(path: &Path) -> Result<Vec<u8>, String> {
     Ok(output)
 }
 
-fn probe(
-    path: &Path,
-) -> Result<
-    (
-        MediaKind,
-        Option<String>,
-        Option<f64>,
-        Option<String>,
-        Option<String>,
-        Option<u32>,
-        Option<u32>,
-        Option<String>,
-        Option<String>,
-        Option<u32>,
-    ),
-    String,
-> {
+type ProbeMetadata = (
+    MediaKind,
+    Option<String>,
+    Option<f64>,
+    Option<String>,
+    Option<String>,
+    Option<u32>,
+    Option<u32>,
+    Option<String>,
+    Option<String>,
+    Option<u32>,
+);
+
+fn probe(path: &Path) -> Result<ProbeMetadata, String> {
     let output = run_ffprobe(path)?;
+    parse_probe_output(&output)
+}
+
+fn parse_probe_output(output: &[u8]) -> Result<ProbeMetadata, String> {
     let parsed: ProbeOutput =
         serde_json::from_slice(&output).map_err(|e| format!("Invalid ffprobe response: {e}"))?;
     let streams = parsed.streams.unwrap_or_default();
@@ -576,6 +597,107 @@ mod tests {
         .unwrap();
         let error = read_registry(&project).unwrap_err();
         assert!(error.contains("Unsupported asset registry version"));
+        fs::remove_dir_all(project).unwrap();
+    }
+
+    #[test]
+    fn ffprobe_fixture_extracts_video_and_audio_metadata() {
+        let fixture = br#"{
+            "format": {"format_name": "mov,mp4,m4a", "duration": "2.500"},
+            "streams": [
+                {"codec_type": "video", "codec_name": "h264", "width": 1920, "height": 1080, "r_frame_rate": "30000/1001"},
+                {"codec_type": "audio", "codec_name": "aac", "sample_rate": "48000", "channels": 2}
+            ]
+        }"#;
+        let metadata = parse_probe_output(fixture).unwrap();
+        assert!(matches!(metadata.0, MediaKind::Video));
+        assert_eq!(metadata.1.as_deref(), Some("mov,mp4,m4a"));
+        assert_eq!(metadata.2, Some(2.5));
+        assert_eq!(metadata.3.as_deref(), Some("h264"));
+        assert_eq!(metadata.4.as_deref(), Some("aac"));
+        assert_eq!(metadata.5, Some(1920));
+        assert_eq!(metadata.6, Some(1080));
+        assert_eq!(metadata.7.as_deref(), Some("30000/1001"));
+        assert_eq!(metadata.8.as_deref(), Some("48000"));
+        assert_eq!(metadata.9, Some(2));
+    }
+
+    #[test]
+    fn ffprobe_fixture_classifies_audio_only_media() {
+        let fixture = br#"{
+            "format": {"format_name": "wav", "duration": "1.25"},
+            "streams": [{"codec_type": "audio", "codec_name": "pcm_s16le", "sample_rate": "44100", "channels": 1}]
+        }"#;
+        let metadata = parse_probe_output(fixture).unwrap();
+        assert!(matches!(metadata.0, MediaKind::Audio));
+        assert_eq!(metadata.4.as_deref(), Some("pcm_s16le"));
+        assert_eq!(metadata.8.as_deref(), Some("44100"));
+        assert_eq!(metadata.9, Some(1));
+    }
+
+    #[test]
+    fn ffprobe_fixture_classifies_still_images() {
+        let fixture = br#"{
+            "format": {"format_name": "png_pipe"},
+            "streams": [{"codec_type": "video", "codec_name": "png", "width": 640, "height": 480}]
+        }"#;
+        let metadata = parse_probe_output(fixture).unwrap();
+        assert!(matches!(metadata.0, MediaKind::Image));
+        assert_eq!(metadata.5, Some(640));
+        assert_eq!(metadata.6, Some(480));
+    }
+
+    #[test]
+    fn ffprobe_fixture_rejects_invalid_json_and_ignores_invalid_duration() {
+        assert!(parse_probe_output(b"not-json").is_err());
+        let fixture = br#"{"format":{"duration":"NaN"},"streams":[]}"#;
+        let metadata = parse_probe_output(fixture).unwrap();
+        assert!(matches!(metadata.0, MediaKind::Unknown));
+        assert_eq!(metadata.2, None);
+    }
+
+    #[cfg(unix)]
+    fn executable_script(project: &Path, name: &str, script: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = project.join(name);
+        fs::write(&path, format!("#!/bin/sh\\n{script}\\n")).unwrap();
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&path, permissions).unwrap();
+        path
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ffprobe_process_is_killed_after_timeout() {
+        let project = temporary_project();
+        let script = executable_script(&project, "slow-probe", "exec sleep 2");
+        let started = Instant::now();
+        let error = run_ffprobe_with(
+            Path::new("unused-media-fixture"),
+            script.as_os_str(),
+            Duration::from_millis(80),
+            1024,
+        )
+        .unwrap_err();
+        assert!(error.contains("timed out"));
+        assert!(started.elapsed() < Duration::from_secs(1));
+        fs::remove_dir_all(project).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ffprobe_process_rejects_output_over_the_configured_limit() {
+        let project = temporary_project();
+        let script = executable_script(&project, "large-probe", "exec head -c 1024 /dev/zero");
+        let error = run_ffprobe_with(
+            Path::new("unused-media-fixture"),
+            script.as_os_str(),
+            Duration::from_secs(2),
+            64,
+        )
+        .unwrap_err();
+        assert!(error.contains("exceeded the 64 byte safety limit"));
         fs::remove_dir_all(project).unwrap();
     }
 
