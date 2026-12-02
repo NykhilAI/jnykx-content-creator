@@ -114,6 +114,11 @@ fn relink_media_asset(
 }
 
 #[tauri::command]
+fn remove_media_assets(project_id: String, asset_ids: Vec<String>) -> Result<usize, String> {
+    media::remove_assets(project_id, asset_ids)
+}
+
+#[tauri::command]
 fn start_import_media_files(
     app: AppHandle,
     jobs: State<'_, ImportJobs>,
@@ -201,6 +206,7 @@ pub fn run() {
             list_projects,
             pick_media_files,
             list_media_assets,
+            remove_media_assets,
             start_import_media_files,
             cancel_media_import,
             pick_media_file,
