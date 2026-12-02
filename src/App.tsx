@@ -23,6 +23,7 @@ export default function App() {
   const [assets, setAssets] = useState<MediaAsset[]>([]);
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
   const [removingAssets, setRemovingAssets] = useState(false);
+  const [confirmRemoveAssets, setConfirmRemoveAssets] = useState(false);
   const [assetQuery, setAssetQuery] = useState("");
   const [mediaKindFilter, setMediaKindFilter] = useState<"all" | MediaAsset["media_kind"]>("all");
   const [storageMode, setStorageMode] = useState<"copy_into_project" | "reference_original">("copy_into_project");
@@ -171,12 +172,8 @@ export default function App() {
 
   async function handleRemoveSelectedAssets() {
     if (!desktop || !selectedProjectId || selectedAssetIds.length === 0 || removingAssets) return;
-    const count = selectedAssetIds.length;
-    const confirmed = window.confirm(
-      `Remove ${count} selected asset(s) from this project? Project copies will be deleted from 01-Source. External original files will never be deleted.`,
-    );
-    if (!confirmed) return;
     setRemovingAssets(true);
+    setConfirmRemoveAssets(false);
     setError("");
     setNotice("");
     try {
@@ -317,8 +314,18 @@ export default function App() {
               </select>
               <button onClick={() => void handleImportMedia()} disabled={!desktop || !selectedProjectId || importing}>{importing ? "Importing…" : "＋ Import media"}</button>
               <button className="text-button" onClick={() => void refreshAssets(selectedProjectId)} disabled={!selectedProjectId || importing}>Refresh</button>
-              <button className="text-button" onClick={() => void handleRemoveSelectedAssets()} disabled={!selectedAssetIds.length || importing || removingAssets}>{removingAssets ? "Removing…" : `Remove selected (${selectedAssetIds.length})`}</button>
+              <button className="text-button" onClick={() => setConfirmRemoveAssets(true)} disabled={!selectedAssetIds.length || importing || removingAssets}>{removingAssets ? "Removing…" : `Remove selected (${selectedAssetIds.length})`}</button>
             </div>
+            {confirmRemoveAssets && (
+              <div className="import-progress" role="group" aria-label="Confirm asset removal">
+                <strong>Remove {selectedAssetIds.length} selected asset(s)?</strong>
+                <small>Project copies in 01-Source will be deleted. External original files will be kept.</small>
+                <div className="import-progress-heading">
+                  <button className="text-button" onClick={() => setConfirmRemoveAssets(false)}>Cancel</button>
+                  <button onClick={() => void handleRemoveSelectedAssets()} disabled={removingAssets}>Confirm removal</button>
+                </div>
+              </div>
+            )}
             {importing && importProgress && (
               <div className="import-progress" role="status">
                 <div className="import-progress-heading">
