@@ -141,7 +141,7 @@ Still outstanding before the M1 exit gate:
 
 - Compile and run on macOS Apple Silicon
 - Media registry tests, deterministic FFprobe JSON-fixture tests, and new import-workflow tests cover copy-mode hash preservation, reference-mode registration, duplicate content, and mixed batches containing probe failures, missing paths, and directories; the new import tests require fresh local execution
-- Import progress reporting and cancellation
+- Import progress reporting and cancellation are implemented as background jobs with per-file progress events; cancellation takes effect between files and preserves completed imports.
 - Drag-and-drop and richer image previews
 - FFprobe has a 20-second process timeout and a configurable stdout cap; Unix process tests now exercise timeout termination and oversized-output rejection
 - Native macOS smoke test for hash-verified relinking
@@ -158,3 +158,19 @@ This is an incremental implementation, not a claim that every M1 acceptance crit
 5. Build the media-bin UI and per-file error states.
 6. Add cancellation/progress events and fixture coverage.
 7. Run Mac smoke tests before closing the milestone.
+
+
+## Import progress and cancellation increment
+
+Implemented on the M1 branch; local macOS verification is pending:
+
+- Import runs in a background Rust thread so the UI remains responsive.
+- The backend emits per-file processing and completed events with job ID, current filename, and batch counts.
+- The Media Bin shows progress and a Cancel import action.
+- Cancellation is cooperative between files: the current file finishes, then the batch stops.
+- Successfully completed files are persisted to the registry; unprocessed files are left untouched.
+- A cancellation test verifies that a completed copy remains registered and the next file is not imported.
+- A progress test verifies start/completion events for each file.
+- Failed copy operations now remove any partial destination file.
+
+Cancellation is not a mid-byte-copy interrupt. For a large file, the current copy/probe operation must finish before cancellation takes effect.
