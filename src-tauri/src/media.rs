@@ -572,6 +572,7 @@ mod tests {
         let path =
             std::env::temp_dir().join(format!("jnykx-media-test-{}-{nonce}", std::process::id()));
         fs::create_dir_all(path.join("05-Project")).unwrap();
+        fs::create_dir_all(path.join("01-Source")).unwrap();
         path
     }
 
@@ -666,6 +667,117 @@ mod tests {
         let metadata = parse_probe_output(fixture).unwrap();
         assert!(matches!(metadata.0, MediaKind::Unknown));
         assert_eq!(metadata.2, None);
+    }
+
+    fn fixture_probe(_path: &Path) -> Result<ProbeMetadata, String> {
+        Ok((
+            MediaKind::Video,
+            Some("fixture".into()),
+            Some(1.0),
+            Some("h264".into()),
+            Some("aac".into()),
+            Some(1280),
+            Some(720),
+            Some("30/1".into()),
+            Some("48000".into()),
+            Some(2),
+        ))
+    }
+
+    #[test]
+    fn copy_import_preserves_source_and_persists_verified_project_copy() {
+        let project = temporary_project();
+        let source = project.join("source clip.mp4");
+        fs::write(&source, b"deterministic media bytes").unwrap();
+        let source_hash = sha256(&source).unwrap();
+
+        let result = import_files_into(
+            &project,
+            vec![source.display().to_string()],
+            StorageMode::CopyIntoProject,
+            fixture_probe,
+        )
+        .unwrap();
+
+        assert_eq!(result.imported.len(), 1);
+        assert!(result.duplicates.is_empty());
+        assert!(result.failures.is_empty());
+        assert_eq!(sha256(&source).unwrap(), source_hash);
+
+        let asset = &result.imported[0];
+        assert_eq!(asset.sha256, source_hash);
+        assert_eq!(asset.storage_mode, StorageMode::CopyIntoProject);
+        assert_eq!(asset.display_name, "source clip.mp4");
+        let relative = asset.project_relative_path.as_ref().unwrap();
+        let copied = project.join(relative);
+        assert!(copied.is_file());
+        assert_eq!(sha256(&copied).unwrap(), source_hash);
+        assert!(asset.source_path.is_none());
+
+        let registry = read_registry(&project).unwrap();
+        assert_eq!(registry.assets.len(), 1);
+        assert_eq!(registry.assets[0].sha256, source_hash);
+        fs::remove_dir_all(project).unwrap();
+    }
+
+    #[test]
+    fn reference_import_registers_canonical_source_without_copying() {
+        let project = temporary_project();
+        let source = project.join("external audio.wav");
+        fs::write(&source, b"reference media bytes").unwrap();
+        let canonical = fs::canonicalize(&source).unwrap();
+
+        let result = import_files_into(
+            &project,
+            vec![source.display().to_string()],
+            StorageMode::ReferenceOriginal,
+            fixture_probe,
+        )
+        .unwrap();
+
+        assert_eq!(result.imported.len(), 1);
+        let asset = &result.imported[0];
+        assert_eq!(asset.storage_mode, StorageMode::ReferenceOriginal);
+        assert_eq!(asset.source_path.as_deref(), Some(canonical.to_str().unwrap()));
+        assert!(asset.project_relative_path.is_none());
+        assert!(source.is_file());
+        assert_eq!(fs::read(&source).unwrap(), b"reference media bytes");
+        assert_eq!(fs::read_dir(project.join("01-Source")).unwrap().count(), 0);
+        fs::remove_dir_all(project).unwrap();
+    }
+
+    #[test]
+    fn import_batch_skips_duplicate_content_and_continues_after_file_failures() {
+        let project = temporary_project();
+        let first = project.join("first.mp4");
+        let duplicate = project.join("renamed-copy.mov");
+        let folder = project.join("not-a-file");
+        fs::write(&first, b"same content").unwrap();
+        fs::write(&duplicate, b"same content").unwrap();
+        fs::create_dir_all(&folder).unwrap();
+        let missing = project.join("missing.mp4");
+
+        let result = import_files_into(
+            &project,
+            vec![
+                first.display().to_string(),
+                duplicate.display().to_string(),
+                missing.display().to_string(),
+                folder.display().to_string(),
+            ],
+            StorageMode::CopyIntoProject,
+            fixture_probe,
+        )
+        .unwrap();
+
+        assert_eq!(result.imported.len(), 1);
+        assert_eq!(result.duplicates, vec![duplicate.display().to_string()]);
+        assert_eq!(result.failures.len(), 2);
+        assert!(result.failures.iter().any(|failure| failure.path == missing.display().to_string()));
+        assert!(result.failures.iter().any(|failure| failure.path == folder.display().to_string()));
+        assert_eq!(read_registry(&project).unwrap().assets.len(), 1);
+        assert_eq!(fs::read_dir(project.join("01-Source")).unwrap().count(), 1);
+        fs::remove_dir_all(project).unwrap();
     }
 
     #[cfg(unix)]
