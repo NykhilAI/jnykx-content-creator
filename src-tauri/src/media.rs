@@ -147,10 +147,17 @@ fn probe(path: &Path) -> Result<(MediaKind, Option<String>, Option<f64>, Option<
     let streams = parsed.streams.unwrap_or_default();
     let video = streams.iter().find(|s| s.codec_type.as_deref() == Some("video"));
     let audio = streams.iter().find(|s| s.codec_type.as_deref() == Some("audio"));
-    let kind = if video.is_some() { MediaKind::Video } else if audio.is_some() { MediaKind::Audio } else { MediaKind::Unknown };
+    let format_name = parsed.format.as_ref().and_then(|f| f.format_name.clone());
+    let video_codec_name = video.and_then(|s| s.codec_name.as_deref());
+    let is_image = video_codec_name.is_some_and(|codec| {
+        ["mjpeg", "png", "webp", "bmp", "tiff", "gif"].contains(&codec)
+    }) || format_name.as_deref().is_some_and(|format| {
+        ["image2", "png_pipe", "jpeg_pipe", "webp_pipe", "bmp_pipe", "tiff_pipe", "gif"].iter().any(|name| format.split(',').any(|part| part == *name))
+    });
+    let kind = if is_image { MediaKind::Image } else if video.is_some() { MediaKind::Video } else if audio.is_some() { MediaKind::Audio } else { MediaKind::Unknown };
     let duration = parsed.format.as_ref().and_then(|f| f.duration.as_ref()).and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite() && *v >= 0.0);
     Ok((
-        kind, parsed.format.and_then(|f| f.format_name), duration,
+        kind, format_name, duration,
         video.and_then(|s| s.codec_name.clone()), audio.and_then(|s| s.codec_name.clone()),
         video.and_then(|s| s.width), video.and_then(|s| s.height),
         video.and_then(|s| s.r_frame_rate.clone()), audio.and_then(|s| s.sample_rate.clone()),
@@ -186,11 +193,7 @@ pub fn import_files(project_id: String, paths: Vec<String>, mode: StorageMode) -
             let size = meta.len();
             let hash = sha256(&source)?;
             if registry.assets.iter().any(|a| a.sha256 == hash) { return Ok(None); }
-            let (mut kind, format, duration, vcodec, acodec, width, height, frame_rate, sample_rate, channels) = probe(&source)?;
-            let is_still_image = source.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| {
-                ["jpg", "jpeg", "png", "webp", "tif", "tiff", "bmp"].iter().any(|allowed| ext.eq_ignore_ascii_case(allowed))
-            });
-            if is_still_image { kind = MediaKind::Image; }
+            let (kind, format, duration, vcodec, acodec, width, height, frame_rate, sample_rate, channels) = probe(&source)?;
             let id = format!("{}-{}", now_unix()?, registry.assets.len() + result.imported.len() + 1);
             let (relative, source_ref) = match &mode {
                 StorageMode::CopyIntoProject => {
