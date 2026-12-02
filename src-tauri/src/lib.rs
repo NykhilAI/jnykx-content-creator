@@ -1,4 +1,5 @@
 mod project;
+mod media;
 
 use serde::Serialize;
 use std::process::Command;
@@ -37,12 +38,28 @@ fn list_projects() -> Result<Vec<project::ProjectSummary>, String> {
     project::list_projects()
 }
 
+#[tauri::command]
+fn list_media_assets(project_id: String) -> Result<Vec<media::MediaAsset>, String> {
+    media::list_assets(project_id)
+}
+
+#[tauri::command]
+fn import_media_files(
+    project_id: String,
+    paths: Vec<String>,
+    storage_mode: media::StorageMode,
+) -> Result<media::ImportBatchResult, String> {
+    media::import_files(project_id, paths, storage_mode)
+}
+
 pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             get_system_status,
             create_project,
-            list_projects
+            list_projects,
+            list_media_assets,
+            import_media_files
         ])
         .setup(|_| {
             std::fs::create_dir_all(project::workspace_dir())?;
