@@ -174,3 +174,11 @@ Implemented on the M1 branch; local macOS verification is pending:
 - Failed copy operations now remove any partial destination file.
 
 Cancellation is not a mid-byte-copy interrupt. For a large file, the current copy/probe operation must finish before cancellation takes effect.
+
+## Asset removal
+
+- Media Bin supports selecting multiple assets and removing them from the active project.
+- Removing a project-copy asset deletes its managed file only when its stored relative path is a direct child of `01-Source`; symlinks and unsafe paths are rejected.
+- Removing an external-reference asset removes only its registry entry. The original file is never deleted.
+- The UI requires confirmation before removal. Registry updates are persisted before managed-copy cleanup.
+- If a managed copy cannot be deleted after the registry update, the command reports the cleanup failure; the orphaned file may require manual cleanup.
