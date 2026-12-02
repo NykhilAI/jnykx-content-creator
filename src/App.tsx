@@ -93,7 +93,8 @@ export default function App() {
       await refreshAssets(selectedProjectId);
       const summary = `${result.imported.length} imported · ${result.duplicates.length} duplicate(s) skipped · ${result.failures.length} failed`;
       setNotice(summary);
-      if (result.failures.length) setError(result.failures.map((failure) => `${failure.path}: ${failure.error}`).join("\\n"));
+      if (result.failures.length) setError(result.failures.map((failure) => `${failure.path}: ${failure.error}`).join("
+"));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Media import failed.");
     } finally {
