@@ -411,7 +411,7 @@ pub fn relink_asset(
     asset.source_path = Some(canonical.display().to_string());
     asset.availability = AssetAvailability::Online;
     let updated = asset.clone();
-    write_registry(project, &registry)?;
+    write_registry(&project, &registry)?;
     Ok(updated)
 }
 
