@@ -741,7 +741,10 @@ mod tests {
         assert_eq!(result.imported.len(), 1);
         let asset = &result.imported[0];
         assert_eq!(asset.storage_mode, StorageMode::ReferenceOriginal);
-        assert_eq!(asset.source_path.as_deref(), Some(canonical.to_str().unwrap()));
+        assert_eq!(
+            asset.source_path.as_deref(),
+            Some(canonical.to_str().unwrap())
+        );
         assert!(asset.project_relative_path.is_none());
         assert!(source.is_file());
         assert_eq!(fs::read(&source).unwrap(), b"reference media bytes");
@@ -779,9 +782,18 @@ mod tests {
         assert_eq!(result.imported.len(), 1);
         assert_eq!(result.duplicates, vec![duplicate.display().to_string()]);
         assert_eq!(result.failures.len(), 3);
-        assert!(result.failures.iter().any(|failure| failure.path == bad_probe.display().to_string()));
-        assert!(result.failures.iter().any(|failure| failure.path == missing.display().to_string()));
-        assert!(result.failures.iter().any(|failure| failure.path == folder.display().to_string()));
+        assert!(result
+            .failures
+            .iter()
+            .any(|failure| failure.path == bad_probe.display().to_string()));
+        assert!(result
+            .failures
+            .iter()
+            .any(|failure| failure.path == missing.display().to_string()));
+        assert!(result
+            .failures
+            .iter()
+            .any(|failure| failure.path == folder.display().to_string()));
         assert_eq!(read_registry(&project).unwrap().assets.len(), 1);
         assert_eq!(fs::read_dir(project.join("01-Source")).unwrap().count(), 1);
         fs::remove_dir_all(project).unwrap();
