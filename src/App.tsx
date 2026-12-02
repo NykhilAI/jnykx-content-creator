@@ -46,6 +46,7 @@ export default function App() {
         invoke<SystemStatus>("get_system_status"),
       ]);
       setProjects(projectList);
+      setSelectedProjectId((current) => current || projectList[0]?.id || "");
       setStatus(systemStatus);
       setError("");
     } catch (cause) {
@@ -183,7 +184,7 @@ export default function App() {
                 <article className="project-row" key={project.id}>
                   <div className="project-icon">J.</div>
                   <div className="project-info"><strong>{project.name}</strong><small>{project.aspect_ratio} · {project.path}</small></div>
-                  <span className="project-date">{new Date(project.created_at_unix * 1000).toLocaleDateString()}</span>
+                  <span className="project-date">{new Date(project.created_at_unix * 1000).toLocaleDateString()}</span><button className="text-button" onClick={() => { setSelectedProjectId(project.id); setTab("Media Bin"); }}>Open media →</button>
                 </article>
               ))}</div>}
           </section>
