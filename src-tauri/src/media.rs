@@ -862,6 +862,41 @@ mod tests {
     }
 
     #[test]
+    fn import_progress_reports_each_file_start_and_completion() {
+        let project = temporary_project();
+        let first = project.join("progress-first.mp4");
+        let second = project.join("progress-second.mp4");
+        fs::write(&first, b"first progress bytes").unwrap();
+        fs::write(&second, b"second progress bytes").unwrap();
+        let mut events = Vec::new();
+
+        let result = import_files_into_controlled(
+            &project,
+            vec![first.display().to_string(), second.display().to_string()],
+            StorageMode::ReferenceOriginal,
+            fixture_probe,
+            write_registry,
+            || false,
+            |completed, total, current_file, phase| {
+                events.push((completed, total, current_file.to_string(), phase.to_string()));
+            },
+        )
+        .unwrap();
+
+        assert_eq!(result.imported.len(), 2);
+        assert_eq!(events.len(), 4);
+        assert_eq!(events[0].0, 1);
+        assert_eq!(events[0].1, 2);
+        assert_eq!(events[0].3, "processing");
+        assert_eq!(events[1].3, "completed");
+        assert_eq!(events[2].0, 2);
+        assert_eq!(events[2].3, "processing");
+        assert_eq!(events[3].3, "completed");
+
+        fs::remove_dir_all(project).unwrap();
+    }
+
+    #[test]
     fn copy_import_cancellation_keeps_completed_files_and_skips_remaining_files() {
         let project = temporary_project();
         let first = project.join("first-cancel.mp4");
