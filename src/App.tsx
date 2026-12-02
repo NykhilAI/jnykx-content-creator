@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { looks } from "./data/looks";
 
 type Tab = "Overview" | "Projects" | "Media Bin" | "Hook Studio" | "Storyboard" | "Sound & Design" | "Render Studio" | "Publishing Kit" | "Settings";
 type Project = { id: string; name: string; aspect_ratio: string; path: string; created_at_unix: number };
 type SystemStatus = { workspace_path: string; ffmpeg_available: boolean; ai_mode: string; app_version: string };
 type MediaAsset = { id: string; display_name: string; storage_mode: "copy_into_project" | "reference_original"; project_relative_path: string | null; source_path: string | null; file_size_bytes: number; sha256: string; media_kind: "video" | "audio" | "image" | "unknown"; format_name: string | null; duration_seconds: number | null; video_codec: string | null; audio_codec: string | null; width: number | null; height: number | null; frame_rate: string | null; sample_rate: string | null; channels: number | null; imported_at_unix: number; availability: "online" | "missing" | "failed" };
-type ImportResult = { imported: MediaAsset[]; duplicates: string[]; failures: { path: string; error: string }[] };
+type ImportResult = { imported: MediaAsset[]; duplicates: string[]; failures: { path: string; error: string }[]; cancelled: boolean };
+type ImportProgress = { job_id: string; total: number; completed: number; current_file: string; phase: "processing" | "completed" };
+type ImportFinished = { job_id: string; result: ImportResult | null; error: string | null };
 
 const tabs: Tab[] = ["Overview", "Projects", "Media Bin", "Hook Studio", "Storyboard", "Sound & Design", "Render Studio", "Publishing Kit", "Settings"];
 
@@ -22,6 +25,11 @@ export default function App() {
   const [mediaKindFilter, setMediaKindFilter] = useState<"all" | MediaAsset["media_kind"]>("all");
   const [storageMode, setStorageMode] = useState<"copy_into_project" | "reference_original">("copy_into_project");
   const [importing, setImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState<ImportProgress | null>(null);
+  const [cancelRequested, setCancelRequested] = useState(false);
+  const activeImportJob = useRef<string | null>(null);
+  const unlistenProgress = useRef<UnlistenFn | null>(null);
+  const unlistenFinished = useRef<UnlistenFn | null>(null);
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [projectName, setProjectName] = useState("");
   const [aspectRatio, setAspectRatio] = useState("9:16");
@@ -80,29 +88,76 @@ export default function App() {
   }, [tab, selectedProjectId, refreshAssets]);
 
   async function handleImportMedia() {
-    if (!desktop || !selectedProjectId) {
-      setError("Create or select a project before importing media.");
+    if (!desktop || !selectedProjectId || importing) {
+      if (!selectedProjectId) setError("Create or select a project before importing media.");
       return;
     }
-    setImporting(true);
     setError("");
     setNotice("");
     try {
       const paths = await invoke<string[] | null>("pick_media_files");
       if (!paths?.length) return;
-      const result = await invoke<ImportResult>("import_media_files", {
+
+      const jobId = crypto.randomUUID();
+      activeImportJob.current = jobId;
+      setImporting(true);
+      setImportProgress({ job_id: jobId, total: paths.length, completed: 0, current_file: "", phase: "processing" });
+      setCancelRequested(false);
+
+      unlistenProgress.current = await listen<ImportProgress>("media-import-progress", (event) => {
+        if (event.payload.job_id === activeImportJob.current) setImportProgress(event.payload);
+      });
+      unlistenFinished.current = await listen<ImportFinished>("media-import-finished", async (event) => {
+        if (event.payload.job_id !== activeImportJob.current) return;
+        unlistenProgress.current?.();
+        unlistenFinished.current?.();
+        unlistenProgress.current = null;
+        unlistenFinished.current = null;
+        activeImportJob.current = null;
+        setImporting(false);
+        setCancelRequested(false);
+        const finished = event.payload;
+        if (finished.error || !finished.result) {
+          setError(finished.error ?? "Media import failed.");
+          setImportProgress(null);
+          return;
+        }
+        const result = finished.result;
+        await refreshAssets(selectedProjectId);
+        const prefix = result.cancelled ? "Cancelled" : "Import complete";
+        setNotice(`${prefix} · ${result.imported.length} imported · ${result.duplicates.length} duplicate(s) skipped · ${result.failures.length} failed`);
+        if (result.failures.length) setError(result.failures.map((failure) => `${failure.path}: ${failure.error}`).join("\n"));
+        setImportProgress(null);
+      });
+
+      await invoke("start_import_media_files", {
+        jobId,
         projectId: selectedProjectId,
         paths,
         storageMode,
       });
-      await refreshAssets(selectedProjectId);
-      const summary = `${result.imported.length} imported · ${result.duplicates.length} duplicate(s) skipped · ${result.failures.length} failed`;
-      setNotice(summary);
-      if (result.failures.length) setError(result.failures.map((failure) => `${failure.path}: ${failure.error}`).join("\n"));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Media import failed.");
-    } finally {
+      unlistenProgress.current?.();
+      unlistenFinished.current?.();
+      unlistenProgress.current = null;
+      unlistenFinished.current = null;
+      activeImportJob.current = null;
       setImporting(false);
+      setCancelRequested(false);
+      setImportProgress(null);
+      setError(cause instanceof Error ? cause.message : "Media import failed.");
+    }
+  }
+
+  async function handleCancelImport() {
+    const jobId = activeImportJob.current;
+    if (!jobId || cancelRequested) return;
+    try {
+      const accepted = await invoke<boolean>("cancel_media_import", { jobId });
+      if (accepted) setCancelRequested(true);
+      else setError("The import has already finished.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not cancel this import.");
     }
   }
 
@@ -227,8 +282,18 @@ export default function App() {
                 {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
               </select>
               <button onClick={() => void handleImportMedia()} disabled={!desktop || !selectedProjectId || importing}>{importing ? "Importing…" : "＋ Import media"}</button>
-              <button className="text-button" onClick={() => void refreshAssets(selectedProjectId)} disabled={!selectedProjectId}>Refresh</button>
+              <button className="text-button" onClick={() => void refreshAssets(selectedProjectId)} disabled={!selectedProjectId || importing}>Refresh</button>
             </div>
+            {importing && importProgress && (
+              <div className="import-progress" role="status">
+                <div className="import-progress-heading">
+                  <strong>{cancelRequested ? "Cancelling after current file…" : `Processing file ${Math.min(importProgress.completed + (importProgress.phase === "completed" ? 0 : 1), importProgress.total)} of ${importProgress.total}`}</strong>
+                  <button className="text-button" onClick={() => void handleCancelImport()} disabled={cancelRequested}>Cancel import</button>
+                </div>
+                <progress max={importProgress.total || 1} value={importProgress.phase === "completed" ? importProgress.completed : Math.max(0, importProgress.completed - 1)} />
+                <small>{importProgress.current_file || "Preparing import…"}</small>
+              </div>
+            )}
             <div className="storage-choice">
               <label htmlFor="media-storage-mode">STORAGE MODE</label>
               <select id="media-storage-mode" value={storageMode} onChange={(event) => setStorageMode(event.target.value as typeof storageMode)}>
