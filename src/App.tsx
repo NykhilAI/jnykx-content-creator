@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { looks } from "./data/looks";
 
-type Tab = "Overview" | "Projects" | "Hook Studio" | "Storyboard" | "Sound & Design" | "Render Studio" | "Publishing Kit" | "Settings";
+type Tab = "Overview" | "Projects" | "Media Bin" | "Hook Studio" | "Storyboard" | "Sound & Design" | "Render Studio" | "Publishing Kit" | "Settings";
 type Project = { id: string; name: string; aspect_ratio: string; path: string; created_at_unix: number };
 type SystemStatus = { workspace_path: string; ffmpeg_available: boolean; ai_mode: string; app_version: string };
+type MediaAsset = { id: string; display_name: string; storage_mode: "copy_into_project" | "reference_original"; project_relative_path: string | null; source_path: string | null; file_size_bytes: number; sha256: string; media_kind: "video" | "audio" | "image" | "unknown"; format_name: string | null; duration_seconds: number | null; video_codec: string | null; audio_codec: string | null; width: number | null; height: number | null; frame_rate: string | null; sample_rate: string | null; channels: number | null; imported_at_unix: number; availability: "online" | "missing" | "failed" };
+type ImportResult = { imported: MediaAsset[]; duplicates: string[]; failures: { path: string; error: string }[] };
 
-const tabs: Tab[] = ["Overview", "Projects", "Hook Studio", "Storyboard", "Sound & Design", "Render Studio", "Publishing Kit", "Settings"];
+const tabs: Tab[] = ["Overview", "Projects", "Media Bin", "Hook Studio", "Storyboard", "Sound & Design", "Render Studio", "Publishing Kit", "Settings"];
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("Overview");
@@ -14,6 +16,11 @@ export default function App() {
   const [category, setCategory] = useState("All");
   const [selected, setSelected] = useState(1);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState("");
+  const [assets, setAssets] = useState<MediaAsset[]>([]);
+  const [assetQuery, setAssetQuery] = useState("");
+  const [storageMode, setStorageMode] = useState<"copy_into_project" | "reference_original">("copy_into_project");
+  const [importing, setImporting] = useState(false);
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [projectName, setProjectName] = useState("");
   const [aspectRatio, setAspectRatio] = useState("9:16");
@@ -39,6 +46,7 @@ export default function App() {
         invoke<SystemStatus>("get_system_status"),
       ]);
       setProjects(projectList);
+      setSelectedProjectId((current) => current || projectList[0]?.id || "");
       setStatus(systemStatus);
       setError("");
     } catch (cause) {
@@ -51,6 +59,48 @@ export default function App() {
   useEffect(() => {
     void refreshProjects();
   }, [refreshProjects]);
+
+  const refreshAssets = useCallback(async (projectId: string) => {
+    if (!desktop || !projectId) { setAssets([]); return; }
+    try {
+      const rows = await invoke<MediaAsset[]>("list_media_assets", { projectId });
+      setAssets(rows);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not load project media.");
+    }
+  }, [desktop]);
+
+  useEffect(() => {
+    if (tab === "Media Bin" && selectedProjectId) void refreshAssets(selectedProjectId);
+  }, [tab, selectedProjectId, refreshAssets]);
+
+  async function handleImportMedia() {
+    if (!desktop || !selectedProjectId) {
+      setError("Create or select a project before importing media.");
+      return;
+    }
+    setImporting(true);
+    setError("");
+    setNotice("");
+    try {
+      const paths = await invoke<string[] | null>("pick_media_files");
+      if (!paths?.length) return;
+      const result = await invoke<ImportResult>("import_media_files", {
+        projectId: selectedProjectId,
+        paths,
+        storageMode,
+      });
+      await refreshAssets(selectedProjectId);
+      const summary = `${result.imported.length} imported · ${result.duplicates.length} duplicate(s) skipped · ${result.failures.length} failed`;
+      setNotice(summary);
+      if (result.failures.length) setError(result.failures.map((failure) => `${failure.path}: ${failure.error}`).join("
+"));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Media import failed.");
+    } finally {
+      setImporting(false);
+    }
+  }
 
   async function handleCreateProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -65,6 +115,8 @@ export default function App() {
       const project = await invoke<Project>("create_project", { name: projectName, aspectRatio });
       setProjects((existing) => [project, ...existing]);
       setProjectName("");
+      setSelectedProjectId(project.id);
+      setAssets([]);
       setNotice(`Created “${project.name}” in your local workspace.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -135,9 +187,40 @@ export default function App() {
                 <article className="project-row" key={project.id}>
                   <div className="project-icon">J.</div>
                   <div className="project-info"><strong>{project.name}</strong><small>{project.aspect_ratio} · {project.path}</small></div>
-                  <span className="project-date">{new Date(project.created_at_unix * 1000).toLocaleDateString()}</span>
+                  <span className="project-date">{new Date(project.created_at_unix * 1000).toLocaleDateString()}</span><button className="text-button" onClick={() => { setSelectedProjectId(project.id); setTab("Media Bin"); }}>Open media →</button>
                 </article>
               ))}</div>}
+          </section>
+        )}
+
+        {tab === "Media Bin" && (
+          <section>
+            <label>PROJECT MEDIA / LOCAL ASSETS</label>
+            <h1>Media <em>Bin.</em></h1>
+            <p>Import video, audio and still images. Copy mode keeps media inside this project; reference mode leaves originals where they are.</p>
+            <div className="media-toolbar">
+              <select value={selectedProjectId} onChange={(event) => setSelectedProjectId(event.target.value)} aria-label="Select project">
+                <option value="">Select a project</option>
+                {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+              </select>
+              <select value={storageMode} onChange={(event) => setStorageMode(event.target.value as typeof storageMode)} aria-label="Media storage mode">
+                <option value="copy_into_project">Copy into project</option>
+                <option value="reference_original">Reference original location</option>
+              </select>
+              <button onClick={() => void handleImportMedia()} disabled={!desktop || !selectedProjectId || importing}>{importing ? "Importing…" : "＋ Import media"}</button>
+              <button className="text-button" onClick={() => void refreshAssets(selectedProjectId)} disabled={!selectedProjectId}>Refresh</button>
+            </div>
+            <input className="media-search" value={assetQuery} onChange={(event) => setAssetQuery(event.target.value)} placeholder="Search imported media…" aria-label="Search imported media" />
+            {!selectedProjectId ? <div className="empty-state">Create a project or select one to view its media.</div> :
+              assets.filter((asset) => asset.display_name.toLowerCase().includes(assetQuery.toLowerCase())).length === 0 ?
+                <div className="empty-state">No media imported yet. Select Import media to add files to this project.</div> :
+                <div className="asset-list">{assets.filter((asset) => asset.display_name.toLowerCase().includes(assetQuery.toLowerCase())).map((asset) => (
+                  <article className="asset-row" key={asset.id}>
+                    <div className="asset-kind">{asset.media_kind === "video" ? "VID" : asset.media_kind === "audio" ? "AUD" : asset.media_kind === "image" ? "IMG" : "FILE"}</div>
+                    <div className="asset-info"><strong>{asset.display_name}</strong><small>{asset.format_name ?? asset.media_kind} · {(asset.file_size_bytes / (1024 * 1024)).toFixed(1)} MB · {asset.storage_mode === "copy_into_project" ? "Project copy" : "External reference"}</small><small>{asset.width && asset.height ? `${asset.width} × ${asset.height}` : ""}{asset.duration_seconds != null ? ` · ${Math.round(asset.duration_seconds)} sec` : ""}{asset.video_codec ? ` · ${asset.video_codec}` : ""}{asset.audio_codec ? ` · ${asset.audio_codec}` : ""}</small></div>
+                    <span className={asset.availability === "online" ? "asset-status" : "asset-status missing"}>{asset.availability}</span>
+                  </article>
+                ))}</div>}
           </section>
         )}
 
@@ -145,7 +228,7 @@ export default function App() {
           <section>
             <label>VISUAL RECIPE LIBRARY / 001—{String(looks.length).padStart(3, "0")}</label>
             <h1>Hook <em>Studio.</em></h1>
-            <p>{looks.length} starter visual recipes. Applying recipes will be connected to the motion engine milestone.</p>
+            <p>{looks.length} starter visual recipes. Recipe application will be connected to the motion engine milestone.</p>
             <div className="tools">
               <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search looks..." aria-label="Search looks"/>
               <select value={category} onChange={(event) => setCategory(event.target.value)} aria-label="Filter look category">{categories.map((item) => <option key={item}>{item}</option>)}</select>
@@ -161,7 +244,7 @@ export default function App() {
           </section>
         )}
 
-        {!["Overview", "Projects", "Hook Studio"].includes(tab) && (
+        {!["Overview", "Projects", "Media Bin", "Hook Studio"].includes(tab) && (
           <section><label>MODULE / IN DEVELOPMENT</label><h1>{tab.split(" ")[0]} <em>{tab.split(" ").slice(1).join(" ")}</em></h1><p>This module is on the locked product roadmap. It will connect to the shared project, media and rendering services as those foundations are completed.</p><div className="coming">LOCAL-FIRST · HYBRID AI · NON-DESTRUCTIVE PROJECTS</div></section>
         )}
       </main>
