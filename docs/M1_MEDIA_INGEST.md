@@ -125,6 +125,28 @@ M1 first-slice exit gate:
 
 These should build on stable asset IDs, registry semantics and background-job infrastructure rather than being mixed into the first import implementation.
 
+## Current implementation status
+
+The first implementation slice is now present on this branch:
+
+- Rust asset registry with schema version 1 and atomic writes
+- Native multi-file picker command
+- Copy-into-project and external-reference import modes
+- SHA-256 duplicate detection and copied-file verification
+- FFprobe metadata extraction
+- Per-file failure reporting and media-bin list command
+- Basic searchable Media Bin UI
+
+Still outstanding before the M1 exit gate:
+
+- Compile and run on macOS Apple Silicon
+- Fixture-based Rust tests and end-to-end import tests
+- Progress reporting and cancellation
+- Drag-and-drop, relinking and richer image previews
+- Probe timeout and bounded-output hardening
+
+This is an incremental implementation, not a claim that every M1 acceptance criterion has passed.
+
 ## Implementation sequence
 
 1. Define and test the asset/registry Rust data model.
