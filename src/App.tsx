@@ -287,7 +287,7 @@ export default function App() {
             {importing && importProgress && (
               <div className="import-progress" role="status">
                 <div className="import-progress-heading">
-                  <strong>{cancelRequested ? "Cancelling after current file…" : `Processing file ${Math.min(importProgress.completed + (importProgress.phase === "completed" ? 0 : 1), importProgress.total)} of ${importProgress.total}`}</strong>
+                  <strong>{cancelRequested ? "Cancellation requested · finishing current file…" : `${importProgress.phase === "completed" ? "Completed" : "Processing"} ${importProgress.completed} of ${importProgress.total}`}</strong>
                   <button className="text-button" onClick={() => void handleCancelImport()} disabled={cancelRequested}>Cancel import</button>
                 </div>
                 <progress max={importProgress.total || 1} value={importProgress.phase === "completed" ? importProgress.completed : Math.max(0, importProgress.completed - 1)} />
