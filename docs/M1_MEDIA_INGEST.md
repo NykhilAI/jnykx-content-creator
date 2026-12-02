@@ -1,8 +1,8 @@
 # M1 — Media Ingest Foundation
 
-**Status:** Design specification  
+**Status:** In progress — first implementation slice  
 **Parent milestone:** M1 — Media Ingest  
-**Branch:** `feature/m1-media-ingest-foundation`  
+**Branch:** `feature/m1-media-ingest-v1`  
 **Depends on:** M0 project lifecycle and native command boundary
 
 ## Outcome
@@ -140,11 +140,12 @@ The first implementation slice is now present on this branch:
 Still outstanding before the M1 exit gate:
 
 - Compile and run on macOS Apple Silicon
-- Media registry unit tests have been added; fixture-based probe/import tests and end-to-end import tests remain outstanding
+- Media registry tests and deterministic FFprobe JSON-fixture tests now cover video/audio metadata, audio-only classification, still-image classification, invalid JSON, and invalid durations; end-to-end import tests remain outstanding
 - Import progress reporting and cancellation
 - Drag-and-drop and richer image previews
-- FFprobe now has a 20-second process timeout and a 2 MiB stdout cap (additional adversarial/process tests remain outstanding)
+- FFprobe has a 20-second process timeout and a configurable stdout cap; Unix process tests now exercise timeout termination and oversized-output rejection
 - Native macOS smoke test for hash-verified relinking
+- Run the expanded FFprobe fixture and process-safety tests on Apple Silicon after syncing this branch
 
 This is an incremental implementation, not a claim that every M1 acceptance criterion has passed.
 
