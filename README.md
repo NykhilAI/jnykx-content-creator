@@ -1,18 +1,40 @@
 # JNYKX Content Creator
 
-A local-first, hybrid-AI Mac desktop studio for short-form video production.
+A local-first, hybrid-AI Mac desktop workstation for end-to-end content production.
 
-## Status: v0.1.0 foundation
-This repository contains the desktop shell and initial Hook Studio library. It is not yet a complete video editor. Timeline editing, AI provider integration, transcription, motion rendering and publishing are planned milestones.
+## Locked product scope
+
+- Complete production workflow across planning, media, storyboard, timeline, sound, motion, rendering and publishing.
+- AI providers: OpenAI, Google Gemini and Ollama, with an extensible adapter system for future providers.
+- Additional modules: Thumbnail Lab, Podcast & Sermon Editor, Content Repurposing Engine.
+- 55 original, editable visual recipes.
+- Local-first media ownership; cloud AI processing is explicit and data-minimised.
+
+## Current status
+
+**v0.1.0 foundation — not production-ready.** The repository contains an initial Tauri/React desktop shell, starter Hook Studio data and Rust command scaffolding. The complete editing pipeline, AI integrations and export engine are engineering work items, not completed features.
+
+## Engineering documentation
+
+- [Engineering backlog](docs/ENGINEERING_BACKLOG.md) — epics, implementation tasks and acceptance criteria.
+- [Architecture](docs/ARCHITECTURE.md) — system boundaries, project model, IPC, media, AI, privacy and testing.
+- [GitHub milestones](docs/GITHUB_MILESTONES.md) — release gates and milestone plan.
+- [Roadmap](docs/ROADMAP.md) — delivery sequence.
+
+## GitHub epic tracker
+
+The 15 top-level engineering epics are tracked as [GitHub Issues #1–#15](https://github.com/NykhilAI/jnykx-content-creator/issues).
 
 ## Stack
+
 - Tauri 2 + Rust desktop backend
 - React + TypeScript + Vite frontend
-- FFmpeg for media processing (integration milestone)
-- Whisper for transcription (integration milestone)
-- Hybrid AI adapters: cloud provider APIs plus optional local Ollama
+- FFmpeg/ffprobe media processing
+- Whisper transcription and optional Demucs audio separation
+- Provider-neutral AI adapters for OpenAI, Gemini, Ollama and future providers
 
 ## Development
+
 Requirements: macOS, Node.js 20+, Rust stable, Xcode Command Line Tools.
 
 ```bash
@@ -26,17 +48,10 @@ Browser preview: `npm run dev`
 
 Build: `npm run tauri build`
 
-## Local-first principles
-Original media and project files remain on the Mac. AI requests should send only the minimum task-specific information. API secrets must be stored in macOS Keychain; never commit secrets.
+## Privacy and security
 
-## Roadmap
-1. Desktop shell and local project management
-2. Media import, metadata and proxy generation
-3. Editable storyboard and scene detection
-4. Non-destructive timeline and FFmpeg render graph
-5. 55 parameterised motion recipes
-6. OpenAI/Gemini/Ollama provider adapters
-7. Whisper captions and audio processing
-8. Preview/final rendering, QA and publishing kit
+Original media remains local unless the user explicitly chooses an external/cloud workflow. API credentials belong in macOS Keychain, never source control, project manifests or logs. The production app must use restrictive Tauri capabilities and Content Security Policy.
 
-See `docs/ROADMAP.md` for acceptance criteria.
+## Definition of done
+
+A feature is complete only when it works in the desktop app, persists correctly, handles failure and cancellation, has appropriate tests, respects local-first privacy, and passes its acceptance criteria. A visible screen or placeholder is not a completed feature.
