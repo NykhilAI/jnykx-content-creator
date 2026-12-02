@@ -178,6 +178,34 @@ pub fn list_assets(project_id: String) -> Result<Vec<MediaAsset>, String> {
     Ok(registry.assets)
 }
 
+
+pub fn relink_asset(project_id: String, asset_id: String, candidate_path: String) -> Result<MediaAsset, String> {
+    let project = project_path(&project_id)?;
+    let mut registry = read_registry(&project)?;
+    let asset = registry.assets.iter_mut().find(|asset| asset.id == asset_id)
+        .ok_or("Media asset was not found in this project.")?;
+    if asset.storage_mode != StorageMode::ReferenceOriginal {
+        return Err("Only externally referenced assets can be relinked.".into());
+    }
+    let candidate = PathBuf::from(candidate_path);
+    let metadata = fs::symlink_metadata(&candidate)
+        .map_err(|error| format!("Cannot access selected file: {error}"))?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err("Choose a regular file, not a folder or symbolic link.".into());
+    }
+    let canonical = fs::canonicalize(&candidate)
+        .map_err(|error| format!("Cannot resolve selected file: {error}"))?;
+    let candidate_hash = sha256(&canonical)?;
+    if candidate_hash != asset.sha256 {
+        return Err("The selected file does not match the missing asset (SHA-256 differs).".into());
+    }
+    asset.source_path = Some(canonical.display().to_string());
+    asset.availability = AssetAvailability::Online;
+    let updated = asset.clone();
+    write_registry(&project, &registry)?;
+    Ok(updated)
+}
+
 pub fn import_files(project_id: String, paths: Vec<String>, mode: StorageMode) -> Result<ImportBatchResult, String> {
     if paths.len() > 200 { return Err("A single import batch is limited to 200 files.".into()); }
     let project = project_path(&project_id)?;
