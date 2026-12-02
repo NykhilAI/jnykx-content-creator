@@ -1,4 +1,5 @@
 mod project;
+mod media;
 
 use serde::Serialize;
 use std::process::Command;
@@ -37,12 +38,41 @@ fn list_projects() -> Result<Vec<project::ProjectSummary>, String> {
     project::list_projects()
 }
 
+#[tauri::command]
+fn pick_media_files() -> Option<Vec<String>> {
+    rfd::FileDialog::new()
+        .add_filter("Media files", &[
+            "mp4", "mov", "m4v", "mkv", "webm", "avi",
+            "mp3", "wav", "m4a", "aac", "flac", "ogg",
+            "jpg", "jpeg", "png", "webp", "tif", "tiff", "bmp"
+        ])
+        .pick_files()
+        .map(|files| files.into_iter().map(|file| file.display().to_string()).collect())
+}
+
+#[tauri::command]
+fn list_media_assets(project_id: String) -> Result<Vec<media::MediaAsset>, String> {
+    media::list_assets(project_id)
+}
+
+#[tauri::command]
+fn import_media_files(
+    project_id: String,
+    paths: Vec<String>,
+    storage_mode: media::StorageMode,
+) -> Result<media::ImportBatchResult, String> {
+    media::import_files(project_id, paths, storage_mode)
+}
+
 pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             get_system_status,
             create_project,
-            list_projects
+            list_projects,
+            pick_media_files,
+            list_media_assets,
+            import_media_files
         ])
         .setup(|_| {
             std::fs::create_dir_all(project::workspace_dir())?;
