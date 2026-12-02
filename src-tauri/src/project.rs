@@ -60,7 +60,9 @@ fn validate_project_name(name: &str) -> Result<String, String> {
     if !name.chars().all(|character| {
         character.is_alphanumeric() || character == ' ' || character == '-' || character == '_'
     }) {
-        return Err("Use letters, numbers, spaces, hyphens or underscores in project names.".into());
+        return Err(
+            "Use letters, numbers, spaces, hyphens or underscores in project names.".into(),
+        );
     }
     Ok(name.to_owned())
 }
@@ -72,7 +74,10 @@ fn validate_aspect_ratio(aspect_ratio: &str) -> Result<(), String> {
     }
 }
 
-fn write_manifest_atomically(project_path: &Path, manifest: &ProjectManifest) -> Result<(), String> {
+fn write_manifest_atomically(
+    project_path: &Path,
+    manifest: &ProjectManifest,
+) -> Result<(), String> {
     let manifest_path = project_path.join("project.json");
     let temporary_path = project_path.join("project.json.tmp");
     let bytes = serde_json::to_vec_pretty(manifest)
@@ -90,8 +95,12 @@ pub fn create_project(name: String, aspect_ratio: String) -> Result<ProjectSumma
     validate_aspect_ratio(&aspect_ratio)?;
 
     let workspace = workspace_dir();
-    fs::create_dir_all(&workspace)
-        .map_err(|error| format!("Could not create workspace {}: {error}", workspace.display()))?;
+    fs::create_dir_all(&workspace).map_err(|error| {
+        format!(
+            "Could not create workspace {}: {error}",
+            workspace.display()
+        )
+    })?;
 
     let project_path = workspace.join(&name);
     fs::create_dir(&project_path).map_err(|error| {
@@ -186,14 +195,26 @@ mod tests {
 
     #[test]
     fn accepts_supported_project_names() {
-        assert_eq!(validate_project_name("  Sunday Reel  ").unwrap(), "Sunday Reel");
+        assert_eq!(
+            validate_project_name("  Sunday Reel  ").unwrap(),
+            "Sunday Reel"
+        );
         assert!(validate_project_name("संगीत").is_ok());
         assert!(validate_project_name("Project_01-final").is_ok());
     }
 
     #[test]
     fn rejects_path_traversal_and_invalid_names() {
-        for name in ["", "  ", ".", "..", "../outside", "folder/name", "a\\b", "name."] {
+        for name in [
+            "",
+            "  ",
+            ".",
+            "..",
+            "../outside",
+            "folder/name",
+            "a\\b",
+            "name.",
+        ] {
             assert!(validate_project_name(name).is_err(), "accepted {name:?}");
         }
     }
