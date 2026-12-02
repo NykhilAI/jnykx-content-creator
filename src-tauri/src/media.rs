@@ -548,7 +548,7 @@ where
             Err(error) => result.failures.push(ImportFailure { path: raw, error }),
         }
     }
-    if let Err(error) = write_registry(&project, &registry) {
+    if let Err(error) = write_registry(project, &registry) {
         for asset in &result.imported {
             if let Some(relative_path) = &asset.project_relative_path {
                 let _ = fs::remove_file(project.join(relative_path));
@@ -669,7 +669,10 @@ mod tests {
         assert_eq!(metadata.2, None);
     }
 
-    fn fixture_probe(_path: &Path) -> Result<ProbeMetadata, String> {
+    fn fixture_probe(path: &Path) -> Result<ProbeMetadata, String> {
+        if path.file_name().is_some_and(|name| name == "bad-probe.mp4") {
+            return Err("Fixture probe rejected this media file.".into());
+        }
         Ok((
             MediaKind::Video,
             Some("fixture".into()),
@@ -752,8 +755,10 @@ mod tests {
         let first = project.join("first.mp4");
         let duplicate = project.join("renamed-copy.mov");
         let folder = project.join("not-a-file");
+        let bad_probe = project.join("bad-probe.mp4");
         fs::write(&first, b"same content").unwrap();
         fs::write(&duplicate, b"same content").unwrap();
+        fs::write(&bad_probe, b"valid file bytes but invalid media").unwrap();
         fs::create_dir_all(&folder).unwrap();
         let missing = project.join("missing.mp4");
 
@@ -762,6 +767,7 @@ mod tests {
             vec![
                 first.display().to_string(),
                 duplicate.display().to_string(),
+                bad_probe.display().to_string(),
                 missing.display().to_string(),
                 folder.display().to_string(),
             ],
@@ -772,7 +778,8 @@ mod tests {
 
         assert_eq!(result.imported.len(), 1);
         assert_eq!(result.duplicates, vec![duplicate.display().to_string()]);
-        assert_eq!(result.failures.len(), 2);
+        assert_eq!(result.failures.len(), 3);
+        assert!(result.failures.iter().any(|failure| failure.path == bad_probe.display().to_string()));
         assert!(result.failures.iter().any(|failure| failure.path == missing.display().to_string()));
         assert!(result.failures.iter().any(|failure| failure.path == folder.display().to_string()));
         assert_eq!(read_registry(&project).unwrap().assets.len(), 1);
