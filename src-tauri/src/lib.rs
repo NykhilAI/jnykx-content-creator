@@ -39,7 +39,6 @@ fn list_projects() -> Result<Vec<project::ProjectSummary>, String> {
 }
 
 #[tauri::command]
-#[tauri::command]
 fn pick_media_files() -> Option<Vec<String>> {
     rfd::FileDialog::new()
         .add_filter("Media files", &[
