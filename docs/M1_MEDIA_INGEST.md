@@ -140,12 +140,12 @@ The first implementation slice is now present on this branch:
 Still outstanding before the M1 exit gate:
 
 - Compile and run on macOS Apple Silicon
-- Media registry tests and deterministic FFprobe JSON-fixture tests now cover video/audio metadata, audio-only classification, still-image classification, invalid JSON, and invalid durations; end-to-end import tests remain outstanding
+- Media registry tests, deterministic FFprobe JSON-fixture tests, and new import-workflow tests cover copy-mode hash preservation, reference-mode registration, duplicate content, and mixed batches containing probe failures, missing paths, and directories; the new import tests require fresh local execution
 - Import progress reporting and cancellation
 - Drag-and-drop and richer image previews
 - FFprobe has a 20-second process timeout and a configurable stdout cap; Unix process tests now exercise timeout termination and oversized-output rejection
 - Native macOS smoke test for hash-verified relinking
-- Run the expanded FFprobe fixture and process-safety tests on Apple Silicon after syncing this branch
+- Run the expanded FFprobe fixture, process-safety, and import-workflow tests on Apple Silicon after syncing this branch
 
 This is an incremental implementation, not a claim that every M1 acceptance criterion has passed.
 
