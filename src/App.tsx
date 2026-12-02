@@ -101,6 +101,25 @@ export default function App() {
     }
   }
 
+  async function handleRelinkMedia(asset: MediaAsset) {
+    if (!desktop || !selectedProjectId) return;
+    setError("");
+    setNotice("");
+    try {
+      const path = await invoke<string | null>("pick_media_file");
+      if (!path) return;
+      await invoke<MediaAsset>("relink_media_asset", {
+        projectId: selectedProjectId,
+        assetId: asset.id,
+        path,
+      });
+      await refreshAssets(selectedProjectId);
+      setNotice(`Relinked “${asset.display_name}” and verified its file hash.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not relink this media file.");
+    }
+  }
+
   async function handleCreateProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!desktop) {
@@ -217,7 +236,10 @@ export default function App() {
                   <article className="asset-row" key={asset.id}>
                     <div className="asset-kind">{asset.media_kind === "video" ? "VID" : asset.media_kind === "audio" ? "AUD" : asset.media_kind === "image" ? "IMG" : "FILE"}</div>
                     <div className="asset-info"><strong>{asset.display_name}</strong><small>{asset.format_name ?? asset.media_kind} · {(asset.file_size_bytes / (1024 * 1024)).toFixed(1)} MB · {asset.storage_mode === "copy_into_project" ? "Project copy" : "External reference"}</small><small>{asset.width && asset.height ? `${asset.width} × ${asset.height}` : ""}{asset.duration_seconds != null ? ` · ${Math.round(asset.duration_seconds)} sec` : ""}{asset.video_codec ? ` · ${asset.video_codec}` : ""}{asset.audio_codec ? ` · ${asset.audio_codec}` : ""}</small></div>
-                    <span className={asset.availability === "online" ? "asset-status" : "asset-status missing"}>{asset.availability}</span>
+                    <div className="asset-actions">
+                      <span className={asset.availability === "online" ? "asset-status" : "asset-status missing"}>{asset.availability}</span>
+                      {asset.availability === "missing" && asset.storage_mode === "reference_original" && <button className="text-button relink-button" onClick={() => void handleRelinkMedia(asset)}>Relink…</button>}
+                    </div>
                   </article>
                 ))}</div>}
           </section>
