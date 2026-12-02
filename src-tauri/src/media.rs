@@ -433,6 +433,20 @@ fn import_files_into<F>(
 where
     F: Fn(&Path) -> Result<ProbeMetadata, String>,
 {
+    import_files_into_with_writer(project, paths, mode, probe_media, write_registry)
+}
+
+fn import_files_into_with_writer<F, W>(
+    project: &Path,
+    paths: Vec<String>,
+    mode: StorageMode,
+    probe_media: F,
+    persist_registry: W,
+) -> Result<ImportBatchResult, String>
+where
+    F: Fn(&Path) -> Result<ProbeMetadata, String>,
+    W: Fn(&Path, &AssetRegistry) -> Result<(), String>,
+{
     if paths.len() > 200 {
         return Err("A single import batch is limited to 200 files.".into());
     }
@@ -548,7 +562,7 @@ where
             Err(error) => result.failures.push(ImportFailure { path: raw, error }),
         }
     }
-    if let Err(error) = write_registry(project, &registry) {
+    if let Err(error) = persist_registry(project, &registry) {
         for asset in &result.imported {
             if let Some(relative_path) = &asset.project_relative_path {
                 let _ = fs::remove_file(project.join(relative_path));
@@ -796,6 +810,29 @@ mod tests {
             .any(|failure| failure.path == folder.display().to_string()));
         assert_eq!(read_registry(&project).unwrap().assets.len(), 1);
         assert_eq!(fs::read_dir(project.join("01-Source")).unwrap().count(), 1);
+        fs::remove_dir_all(project).unwrap();
+    }
+
+    #[test]
+    fn copy_import_cleans_up_project_copies_when_registry_write_fails() {
+        let project = temporary_project();
+        let source = project.join("registry-failure-source.mp4");
+        fs::write(&source, b"media bytes for registry failure").unwrap();
+
+        let error = import_files_into_with_writer(
+            &project,
+            vec![source.display().to_string()],
+            StorageMode::CopyIntoProject,
+            fixture_probe,
+            |_project, _registry| Err("Fixture registry write failure.".into()),
+        )
+        .unwrap_err();
+
+        assert!(error.contains("Fixture registry write failure"));
+        assert!(source.is_file());
+        assert_eq!(fs::read_dir(project.join("01-Source")).unwrap().count(), 0);
+        assert!(!registry_path(&project).exists());
+
         fs::remove_dir_all(project).unwrap();
     }
 
