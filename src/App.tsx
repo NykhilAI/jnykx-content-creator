@@ -87,6 +87,11 @@ export default function App() {
     if (tab === "Media Bin" && selectedProjectId) void refreshAssets(selectedProjectId);
   }, [tab, selectedProjectId, refreshAssets]);
 
+  useEffect(() => () => {
+    unlistenProgress.current?.();
+    unlistenFinished.current?.();
+  }, []);
+
   async function handleImportMedia() {
     if (!desktop || !selectedProjectId || importing) {
       if (!selectedProjectId) setError("Create or select a project before importing media.");
@@ -277,7 +282,7 @@ export default function App() {
             <h1>Media <em>Bin.</em></h1>
             <p>Import video, audio and still images. Copy mode keeps media inside this project; reference mode leaves originals where they are.</p>
             <div className="media-toolbar">
-              <select value={selectedProjectId} onChange={(event) => setSelectedProjectId(event.target.value)} aria-label="Select project">
+              <select value={selectedProjectId} onChange={(event) => setSelectedProjectId(event.target.value)} aria-label="Select project" disabled={importing}>
                 <option value="">Select a project</option>
                 {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
               </select>
@@ -296,7 +301,7 @@ export default function App() {
             )}
             <div className="storage-choice">
               <label htmlFor="media-storage-mode">STORAGE MODE</label>
-              <select id="media-storage-mode" value={storageMode} onChange={(event) => setStorageMode(event.target.value as typeof storageMode)}>
+              <select id="media-storage-mode" value={storageMode} onChange={(event) => setStorageMode(event.target.value as typeof storageMode)} disabled={importing}>
                 <option value="copy_into_project">Copy into project</option>
                 <option value="reference_original">Reference original location</option>
               </select>
