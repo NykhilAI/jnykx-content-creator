@@ -115,7 +115,9 @@ export default function App() {
       const project = await invoke<Project>("create_project", { name: projectName, aspectRatio });
       setProjects((existing) => [project, ...existing]);
       setProjectName("");
-      setSelectedProjectId(project.id);\n      setAssets([]);\n      setNotice(`Created “${project.name}” in your local workspace.`);
+      setSelectedProjectId(project.id);
+      setAssets([]);
+      setNotice(`Created “${project.name}” in your local workspace.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
