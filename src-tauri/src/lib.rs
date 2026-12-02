@@ -11,7 +11,7 @@ use std::{
     },
     thread,
 };
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State};
 
 #[derive(Clone, Default)]
 struct ImportJobs(Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>);
@@ -25,7 +25,7 @@ struct MediaImportProgressEvent {
     phase: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 struct MediaImportFinishedEvent {
     job_id: String,
     result: Option<media::ImportBatchResult>,
