@@ -19,6 +19,7 @@ export default function App() {
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [assets, setAssets] = useState<MediaAsset[]>([]);
   const [assetQuery, setAssetQuery] = useState("");
+  const [mediaKindFilter, setMediaKindFilter] = useState<"all" | MediaAsset["media_kind"]>("all");
   const [storageMode, setStorageMode] = useState<"copy_into_project" | "reference_original">("copy_into_project");
   const [importing, setImporting] = useState(false);
   const [status, setStatus] = useState<SystemStatus | null>(null);
@@ -36,6 +37,10 @@ export default function App() {
     [category, query],
   );
   const currentLook = looks.find((look) => look.id === selected) ?? looks[0];
+  const filteredAssets = assets.filter((asset) =>
+    asset.display_name.toLowerCase().includes(assetQuery.toLowerCase()) &&
+    (mediaKindFilter === "all" || asset.media_kind === mediaKindFilter),
+  );
 
   const refreshProjects = useCallback(async () => {
     if (!desktop) return;
@@ -221,18 +226,31 @@ export default function App() {
                 <option value="">Select a project</option>
                 {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
               </select>
-              <select value={storageMode} onChange={(event) => setStorageMode(event.target.value as typeof storageMode)} aria-label="Media storage mode">
-                <option value="copy_into_project">Copy into project</option>
-                <option value="reference_original">Reference original location</option>
-              </select>
               <button onClick={() => void handleImportMedia()} disabled={!desktop || !selectedProjectId || importing}>{importing ? "Importing…" : "＋ Import media"}</button>
               <button className="text-button" onClick={() => void refreshAssets(selectedProjectId)} disabled={!selectedProjectId}>Refresh</button>
             </div>
-            <input className="media-search" value={assetQuery} onChange={(event) => setAssetQuery(event.target.value)} placeholder="Search imported media…" aria-label="Search imported media" />
+            <div className="storage-choice">
+              <label htmlFor="media-storage-mode">STORAGE MODE</label>
+              <select id="media-storage-mode" value={storageMode} onChange={(event) => setStorageMode(event.target.value as typeof storageMode)}>
+                <option value="copy_into_project">Copy into project</option>
+                <option value="reference_original">Reference original location</option>
+              </select>
+              <small>{storageMode === "copy_into_project" ? "A separate copy is stored in this project's 01-Source folder. Uses additional disk space, but the project remains portable when the original file is moved." : "The original file stays where it is. Saves disk space, but the project depends on that drive and path remaining available."}</small>
+            </div>
+            <div className="media-filters">
+              <input className="media-search" value={assetQuery} onChange={(event) => setAssetQuery(event.target.value)} placeholder="Search imported media…" aria-label="Search imported media" />
+              <select value={mediaKindFilter} onChange={(event) => setMediaKindFilter(event.target.value as typeof mediaKindFilter)} aria-label="Filter media type">
+                <option value="all">All media types</option>
+                <option value="video">Video</option>
+                <option value="audio">Audio</option>
+                <option value="image">Images</option>
+                <option value="unknown">Other files</option>
+              </select>
+            </div>
             {!selectedProjectId ? <div className="empty-state">Create a project or select one to view its media.</div> :
-              assets.filter((asset) => asset.display_name.toLowerCase().includes(assetQuery.toLowerCase())).length === 0 ?
-                <div className="empty-state">No media imported yet. Select Import media to add files to this project.</div> :
-                <div className="asset-list">{assets.filter((asset) => asset.display_name.toLowerCase().includes(assetQuery.toLowerCase())).map((asset) => (
+              filteredAssets.length === 0 ?
+                <div className="empty-state">{assets.length === 0 ? "No media imported yet. Select Import media to add files to this project." : "No assets match these search and filter settings."}</div> :
+                <div className="asset-list">{filteredAssets.map((asset) => (
                   <article className="asset-row" key={asset.id}>
                     <div className="asset-kind">{asset.media_kind === "video" ? "VID" : asset.media_kind === "audio" ? "AUD" : asset.media_kind === "image" ? "IMG" : "FILE"}</div>
                     <div className="asset-info"><strong>{asset.display_name}</strong><small>{asset.format_name ?? asset.media_kind} · {(asset.file_size_bytes / (1024 * 1024)).toFixed(1)} MB · {asset.storage_mode === "copy_into_project" ? "Project copy" : "External reference"}</small><small>{asset.width && asset.height ? `${asset.width} × ${asset.height}` : ""}{asset.duration_seconds != null ? ` · ${Math.round(asset.duration_seconds)} sec` : ""}{asset.video_codec ? ` · ${asset.video_codec}` : ""}{asset.audio_codec ? ` · ${asset.audio_codec}` : ""}</small></div>
