@@ -496,7 +496,11 @@ where
             result.cancelled = true;
             break;
         }
-        on_progress(index + 1, total, &raw, "processing");
+        let display_name = Path::new(&raw)
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Unknown file".into());
+        on_progress(index + 1, total, &display_name, "processing");
         let attempt = (|| -> Result<Option<MediaAsset>, String> {
             let source = PathBuf::from(&raw);
             let meta =
@@ -602,7 +606,7 @@ where
             Ok(None) => result.duplicates.push(raw),
             Err(error) => result.failures.push(ImportFailure { path: raw.clone(), error }),
         }
-        on_progress(index + 1, total, &raw, "completed");
+        on_progress(index + 1, total, &display_name, "completed");
     }
     if let Err(error) = persist_registry(project, &registry) {
         for asset in &result.imported {
