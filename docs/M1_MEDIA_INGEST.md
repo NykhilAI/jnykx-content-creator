@@ -141,9 +141,10 @@ Still outstanding before the M1 exit gate:
 
 - Compile and run on macOS Apple Silicon
 - Fixture-based Rust tests and end-to-end import tests
-- Progress reporting and cancellation
-- Drag-and-drop, relinking and richer image previews
+- Import progress reporting and cancellation
+- Drag-and-drop and richer image previews
 - Probe timeout and bounded-output hardening
+- Native macOS smoke test for hash-verified relinking
 
 This is an incremental implementation, not a claim that every M1 acceptance criterion has passed.
 
