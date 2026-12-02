@@ -70,7 +70,8 @@ pub fn run() {
             get_system_status,
             create_project,
             list_projects,
-            pick_media_files,\n            list_media_assets,
+            pick_media_files,
+            list_media_assets,
             import_media_files
         ])
         .setup(|_| {
