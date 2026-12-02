@@ -9,7 +9,7 @@ use std::{
 const REGISTRY_VERSION: u32 = 1;
 const MAX_PROBE_OUTPUT: usize = 2 * 1024 * 1024;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StorageMode { CopyIntoProject, ReferenceOriginal }
 
