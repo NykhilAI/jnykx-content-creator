@@ -2,7 +2,35 @@ mod media;
 mod project;
 
 use serde::Serialize;
-use std::process::Command;
+use std::{
+    collections::HashMap,
+    process::Command,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    thread,
+};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+#[derive(Clone, Default)]
+struct ImportJobs(Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>);
+
+#[derive(Serialize, Clone)]
+struct MediaImportProgressEvent {
+    job_id: String,
+    total: usize,
+    completed: usize,
+    current_file: String,
+    phase: String,
+}
+
+#[derive(Serialize)]
+struct MediaImportFinishedEvent {
+    job_id: String,
+    result: Option<media::ImportBatchResult>,
+    error: Option<String>,
+}
 
 #[derive(Serialize)]
 struct SystemStatus {
@@ -86,23 +114,95 @@ fn relink_media_asset(
 }
 
 #[tauri::command]
-fn import_media_files(
+fn start_import_media_files(
+    app: AppHandle,
+    jobs: State<'_, ImportJobs>,
+    job_id: String,
     project_id: String,
     paths: Vec<String>,
     storage_mode: media::StorageMode,
-) -> Result<media::ImportBatchResult, String> {
-    media::import_files(project_id, paths, storage_mode)
+) -> Result<(), String> {
+    if job_id.trim().is_empty() || job_id.len() > 128 {
+        return Err("Invalid import job identifier.".into());
+    }
+    if paths.is_empty() || paths.len() > 200 {
+        return Err("Choose between 1 and 200 media files.".into());
+    }
+
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let mut active = jobs.0.lock().map_err(|_| "Import job registry is unavailable.")?;
+        if active.contains_key(&job_id) {
+            return Err("An import job with this identifier already exists.".into());
+        }
+        active.insert(job_id.clone(), cancel.clone());
+    }
+
+    let active_jobs = jobs.0.clone();
+    thread::spawn(move || {
+        let progress_app = app.clone();
+        let progress_job_id = job_id.clone();
+        let result = media::import_files_with_control(
+            project_id,
+            paths,
+            storage_mode,
+            cancel,
+            move |completed, total, current_file, phase| {
+                let _ = progress_app.emit(
+                    "media-import-progress",
+                    MediaImportProgressEvent {
+                        job_id: progress_job_id.clone(),
+                        total,
+                        completed,
+                        current_file: current_file.to_string(),
+                        phase: phase.to_string(),
+                    },
+                );
+            },
+        );
+
+        let finished = match result {
+            Ok(result) => MediaImportFinishedEvent {
+                job_id: job_id.clone(),
+                result: Some(result),
+                error: None,
+            },
+            Err(error) => MediaImportFinishedEvent {
+                job_id: job_id.clone(),
+                result: None,
+                error: Some(error),
+            },
+        };
+        let _ = app.emit("media-import-finished", finished);
+        if let Ok(mut active) = active_jobs.lock() {
+            active.remove(&job_id);
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn cancel_media_import(jobs: State<'_, ImportJobs>, job_id: String) -> Result<bool, String> {
+    let active = jobs.0.lock().map_err(|_| "Import job registry is unavailable.")?;
+    if let Some(cancel) = active.get(&job_id) {
+        cancel.store(true, Ordering::Relaxed);
+        Ok(true)
+    } else {
+        Ok(false)
+    }
 }
 
 pub fn run() {
     tauri::Builder::default()
+        .manage(ImportJobs::default())
         .invoke_handler(tauri::generate_handler![
             get_system_status,
             create_project,
             list_projects,
             pick_media_files,
             list_media_assets,
-            import_media_files,
+            start_import_media_files,
+            cancel_media_import,
             pick_media_file,
             relink_media_asset
         ])
