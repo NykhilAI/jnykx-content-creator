@@ -140,10 +140,10 @@ The first implementation slice is now present on this branch:
 Still outstanding before the M1 exit gate:
 
 - Compile and run on macOS Apple Silicon
-- Fixture-based Rust tests and end-to-end import tests
+- Media registry unit tests have been added; fixture-based probe/import tests and end-to-end import tests remain outstanding
 - Import progress reporting and cancellation
 - Drag-and-drop and richer image previews
-- Probe timeout and bounded-output hardening
+- FFprobe now has a 20-second process timeout and a 2 MiB stdout cap (additional adversarial/process tests remain outstanding)
 - Native macOS smoke test for hash-verified relinking
 
 This is an incremental implementation, not a claim that every M1 acceptance criterion has passed.
