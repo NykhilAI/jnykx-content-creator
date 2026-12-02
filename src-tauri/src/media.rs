@@ -420,14 +420,6 @@ pub fn relink_asset(
     Ok(updated)
 }
 
-pub fn import_files(
-    project_id: String,
-    paths: Vec<String>,
-    mode: StorageMode,
-) -> Result<ImportBatchResult, String> {
-    import_files_with_control(project_id, paths, mode, Arc::new(AtomicBool::new(false)), |_, _, _, _| {})
-}
-
 pub fn import_files_with_control<F>(
     project_id: String,
     paths: Vec<String>,
@@ -444,6 +436,7 @@ where
     }, on_progress)
 }
 
+#[cfg(test)]
 fn import_files_into<F>(
     project: &Path,
     paths: Vec<String>,
@@ -456,6 +449,7 @@ where
     import_files_into_controlled(project, paths, mode, probe_media, write_registry, || false, |_, _, _, _| {})
 }
 
+#[cfg(test)]
 fn import_files_into_with_writer<F, W>(
     project: &Path,
     paths: Vec<String>,
