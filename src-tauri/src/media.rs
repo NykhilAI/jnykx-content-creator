@@ -162,10 +162,11 @@ pub fn list_assets(project_id: String) -> Result<Vec<MediaAsset>, String> {
     let project = project_path(&project_id)?;
     let mut registry = read_registry(&project)?;
     for asset in &mut registry.assets {
-        if asset.storage_mode == StorageMode::ReferenceOriginal {
-            let exists = asset.source_path.as_ref().is_some_and(|p| Path::new(p).is_file());
-            asset.availability = if exists { AssetAvailability::Online } else { AssetAvailability::Missing };
-        }
+        let exists = match asset.storage_mode {
+            StorageMode::ReferenceOriginal => asset.source_path.as_ref().is_some_and(|p| Path::new(p).is_file()),
+            StorageMode::CopyIntoProject => asset.project_relative_path.as_ref().is_some_and(|p| project.join(p).is_file()),
+        };
+        asset.availability = if exists { AssetAvailability::Online } else { AssetAvailability::Missing };
     }
     Ok(registry.assets)
 }
@@ -185,7 +186,11 @@ pub fn import_files(project_id: String, paths: Vec<String>, mode: StorageMode) -
             let size = meta.len();
             let hash = sha256(&source)?;
             if registry.assets.iter().any(|a| a.sha256 == hash) { return Ok(None); }
-            let (kind, format, duration, vcodec, acodec, width, height, frame_rate, sample_rate, channels) = probe(&source)?;
+            let (mut kind, format, duration, vcodec, acodec, width, height, frame_rate, sample_rate, channels) = probe(&source)?;
+            let is_still_image = source.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| {
+                ["jpg", "jpeg", "png", "webp", "tif", "tiff", "bmp"].iter().any(|allowed| ext.eq_ignore_ascii_case(allowed))
+            });
+            if is_still_image { kind = MediaKind::Image; }
             let id = format!("{}-{}", now_unix()?, registry.assets.len() + result.imported.len() + 1);
             let (relative, source_ref) = match &mode {
                 StorageMode::CopyIntoProject => {
@@ -194,7 +199,14 @@ pub fn import_files(project_id: String, paths: Vec<String>, mode: StorageMode) -
                     let stored = format!("{id}-{safe_name}");
                     let destination = project.join("01-Source").join(&stored);
                     fs::copy(&source, &destination).map_err(|e| format!("Could not copy media into project: {e}"))?;
-                    if sha256(&destination)? != hash { let _ = fs::remove_file(&destination); return Err("Copied file hash did not match the source.".into()); }
+                    let copied_hash = match sha256(&destination) {
+                        Ok(value) => value,
+                        Err(error) => { let _ = fs::remove_file(&destination); return Err(error); }
+                    };
+                    if copied_hash != hash {
+                        let _ = fs::remove_file(&destination);
+                        return Err("Copied file hash did not match the source.".into());
+                    }
                     (Some(format!("01-Source/{stored}")), None)
                 }
                 StorageMode::ReferenceOriginal => (None, Some(source.display().to_string())),
