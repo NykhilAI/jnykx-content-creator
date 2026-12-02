@@ -321,3 +321,53 @@ pub fn import_files(project_id: String, paths: Vec<String>, mode: StorageMode) -
     }
     Ok(result)
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temporary_project() -> PathBuf {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("jnykx-media-test-{}-{nonce}", std::process::id()));
+        fs::create_dir_all(path.join("05-Project")).unwrap();
+        path
+    }
+
+    #[test]
+    fn new_project_reads_an_empty_versioned_registry() {
+        let project = temporary_project();
+        let registry = read_registry(&project).unwrap();
+        assert_eq!(registry.schema_version, REGISTRY_VERSION);
+        assert!(registry.assets.is_empty());
+        fs::remove_dir_all(project).unwrap();
+    }
+
+    #[test]
+    fn registry_write_round_trips_schema_version_and_assets() {
+        let project = temporary_project();
+        let registry = AssetRegistry { schema_version: REGISTRY_VERSION, assets: Vec::new() };
+        write_registry(&project, &registry).unwrap();
+        let loaded = read_registry(&project).unwrap();
+        assert_eq!(loaded.schema_version, REGISTRY_VERSION);
+        assert!(loaded.assets.is_empty());
+        assert!(registry_path(&project).is_file());
+        fs::remove_dir_all(project).unwrap();
+    }
+
+    #[test]
+    fn registry_rejects_unknown_schema_versions() {
+        let project = temporary_project();
+        fs::write(registry_path(&project), br#"{"schema_version":99,"assets":[]}"#).unwrap();
+        let error = read_registry(&project).unwrap_err();
+        assert!(error.contains("Unsupported asset registry version"));
+        fs::remove_dir_all(project).unwrap();
+    }
+
+    #[test]
+    fn storage_modes_use_stable_snake_case_values() {
+        assert_eq!(serde_json::to_string(&StorageMode::CopyIntoProject).unwrap(), "\"copy_into_project\"");
+        assert_eq!(serde_json::to_string(&StorageMode::ReferenceOriginal).unwrap(), "\"reference_original\"");
+    }
+}
