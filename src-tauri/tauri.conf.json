@@ -30,9 +30,6 @@
       "app"
     ],
     "category": "Video",
-    "shortDescription": "Local-first AI creator studio",
-    "icon": [
-      "icons/icon.png"
-    ]
+    "shortDescription": "Local-first AI creator studio"
   }
 }
