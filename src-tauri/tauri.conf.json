@@ -10,21 +10,27 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{
-      "title": "JNYKX Content Creator",
-      "width": 1440,
-      "height": 940,
-      "minWidth": 900,
-      "minHeight": 650
-    }],
+    "windows": [
+      {
+        "title": "JNYKX Content Creator",
+        "width": 1440,
+        "height": 940,
+        "minWidth": 900,
+        "minHeight": 650
+      }
+    ],
     "security": {
       "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src ipc: http://ipc.localhost http://localhost:5173 ws://localhost:5173"
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["dmg", "app"],
+    "targets": [
+      "dmg",
+      "app"
+    ],
     "category": "Video",
-    "shortDescription": "Local-first AI creator studio"
+    "shortDescription": "Local-first AI creator studio",
+    "icon": []
   }
 }
