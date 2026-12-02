@@ -18,3 +18,5 @@
 .import-progress-heading strong{font-size:11px;color:#e7e1ff}
 .import-progress progress{width:100%;height:7px;accent-color:#a994ff}
 .import-progress small{font-size:10px;color:#9299a9;overflow-wrap:anywhere}
+
+.asset-select{display:flex;align-items:center;justify-content:center;flex:0 0 18px}.asset-select input{width:15px;height:15px;accent-color:#9274eb;cursor:pointer}.asset-select input:disabled{cursor:not-allowed;opacity:.5}
