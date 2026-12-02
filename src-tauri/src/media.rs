@@ -420,6 +420,76 @@ pub fn relink_asset(
     Ok(updated)
 }
 
+pub fn remove_assets(project_id: String, asset_ids: Vec<String>) -> Result<usize, String> {
+    if asset_ids.is_empty() {
+        return Ok(0);
+    }
+    if asset_ids.len() > 200 {
+        return Err("Remove at most 200 assets at a time.".into());
+    }
+    let project = project_path(&project_id)?;
+    let mut registry = read_registry(&project)?;
+    let requested: std::collections::HashSet<&str> = asset_ids.iter().map(String::as_str).collect();
+    let mut retained = Vec::with_capacity(registry.assets.len());
+    let mut removed = Vec::new();
+
+    for asset in registry.assets.drain(..) {
+        if requested.contains(asset.id.as_str()) {
+            removed.push(asset);
+        } else {
+            retained.push(asset);
+        }
+    }
+    if removed.is_empty() {
+        return Ok(0);
+    }
+
+    registry.assets = retained;
+    write_registry(&project, &registry)?;
+
+    let mut cleanup_errors = Vec::new();
+    for asset in &removed {
+        if asset.storage_mode != StorageMode::CopyIntoProject {
+            continue;
+        }
+        let Some(relative) = asset.project_relative_path.as_deref() else {
+            continue;
+        };
+        let relative_path = Path::new(relative);
+        let mut components = relative_path.components();
+        let safe_location = matches!(components.next(), Some(std::path::Component::Normal(folder)) if folder == "01-Source")
+            && matches!(components.next(), Some(std::path::Component::Normal(_)))
+            && components.next().is_none();
+        if !safe_location {
+            cleanup_errors.push(format!("{}: unsafe project path; file was not deleted", asset.display_name));
+            continue;
+        }
+        let target = project.join(relative_path);
+        match fs::symlink_metadata(&target) {
+            Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+                cleanup_errors.push(format!("{}: not a regular file; file was not deleted", asset.display_name));
+            }
+            Ok(_) => {
+                if let Err(error) = fs::remove_file(&target) {
+                    cleanup_errors.push(format!("{}: {error}", asset.display_name));
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => cleanup_errors.push(format!("{}: {error}", asset.display_name)),
+        }
+    }
+
+    if cleanup_errors.is_empty() {
+        Ok(removed.len())
+    } else {
+        Err(format!(
+            "Removed {} asset record(s), but some project copies could not be deleted: {}",
+            removed.len(),
+            cleanup_errors.join("; ")
+        ))
+    }
+}
+
 pub fn import_files_with_control<F>(
     project_id: String,
     paths: Vec<String>,
