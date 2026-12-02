@@ -862,6 +862,42 @@ mod tests {
     }
 
     #[test]
+    fn copy_import_cancellation_keeps_completed_files_and_skips_remaining_files() {
+        let project = temporary_project();
+        let first = project.join("first-cancel.mp4");
+        let second = project.join("second-cancel.mp4");
+        fs::write(&first, b"first media bytes").unwrap();
+        fs::write(&second, b"second media bytes").unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let probe_cancel = cancel.clone();
+
+        let result = import_files_into_controlled(
+            &project,
+            vec![first.display().to_string(), second.display().to_string()],
+            StorageMode::CopyIntoProject,
+            move |path| {
+                let metadata = fixture_probe(path)?;
+                probe_cancel.store(true, Ordering::Relaxed);
+                Ok(metadata)
+            },
+            write_registry,
+            || cancel.load(Ordering::Relaxed),
+            |_, _, _, _| {},
+        )
+        .unwrap();
+
+        assert!(result.cancelled);
+        assert_eq!(result.imported.len(), 1);
+        assert!(result.failures.is_empty());
+        assert_eq!(read_registry(&project).unwrap().assets.len(), 1);
+        assert_eq!(fs::read_dir(project.join("01-Source")).unwrap().count(), 1);
+        assert!(first.is_file());
+        assert!(second.is_file());
+
+        fs::remove_dir_all(project).unwrap();
+    }
+
+    #[test]
     fn copy_import_cleans_up_project_copies_when_registry_write_fails() {
         let project = temporary_project();
         let source = project.join("registry-failure-source.mp4");
